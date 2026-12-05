@@ -37,7 +37,10 @@
 
 - **movie-nights** — создание сессий и управление жизненным циклом;
 - **participants** — присоединение, гостевая идентичность и права;
-- **preferences** — сбор и хранение предпочтений;
+- **preferences** — сбор Current Vibe, хранение Taste DNA и Session Model;
+- **preference-history** — append-only журнал пользовательских событий и построение User History;
+- **recommendation-engine** — Candidate Retrieval, Individual Utility, NSW и diversity reranking;
+- **session-learning** — анализ Yes/No и обновление Session Model;
 - **matching** — генерация кандидатов, оценка и ранжирование;
 - **movies** — нормализованная модель фильма и адаптер источника метаданных;
 - **decisions** — реакции, голосование или другой выбранный механизм фиксации результата;
@@ -118,6 +121,42 @@
 - decision_payload
 - created_at
 
+### interaction_events
+- id / event_id (unique)
+- event_type
+- actor_id
+- user_id (nullable for guests)
+- movie_night_id
+- movie_id (nullable)
+- recommendation_batch_id (nullable)
+- payload
+- occurred_at
+- created_at
+
+### user_preference_snapshots
+- id
+- user_id
+- model_version
+- profile
+- confidence
+- evidence_summary
+- computed_at
+
+### session_preference_snapshots
+- id
+- movie_night_id
+- model_version
+- profile
+- confidence
+- computed_at
+
+### recommendation_batches
+- id
+- movie_night_id
+- algorithm_version
+- input_snapshot
+- created_at
+
 Схема предварительная. Нормализацию и индексы следует определить на основе выбранной механики выбора и фактических запросов.
 
 ## 7. Гостевая идентичность и безопасность
@@ -146,19 +185,15 @@ Realtime нужен для:
 
 ## 9. Matching engine
 
-Начальная версия — детерминированный алгоритм.
+Начальная версия — детерминированный алгоритм с отдельными модулями Candidate Retrieval, Individual Utility, NSW, diversity reranking и Session Learning.
 
-Предлагаемый pipeline:
-1. Candidate generation — получить допустимый набор фильмов.
-2. Hard exclusions — исключить варианты, нарушающие явные ограничения.
-3. Individual scoring — оценить соответствие предпочтениям каждого участника.
-4. Group aggregation — объединить индивидуальные оценки с учётом компромисса.
-5. Ranking — отсортировать варианты.
-6. Explanation — сформировать короткое объяснение результата.
+- Yes/No сохраняются как исходные события; No не является hard exclusion и не обнуляет Utility.
+- Session Model обновляется по агрегированным реакциям в пределах Movie Night.
+- Авторизованная User History сохраняется между сессиями; Taste DNA постепенно пересчитывается по повторяющимся сигналам.
+- Session Learning не изменяет Taste DNA напрямую.
+- LLM, embeddings и vector search не являются обязательными зависимостями MVP.
 
-Формулу оценки необходимо тестировать на сценариях конфликтующих предпочтений. Не следует скрывать слабое соответствие за псевдоточной числовой оценкой.
-
-LLM можно рассмотреть позднее для объяснений или свободного ввода, но алгоритм MVP не должен зависеть от неё.
+Полный математический и поведенческий контракт описан в [RECOMMENDATION_ENGINE.md](RECOMMENDATION_ENGINE.md), структура фильма — в [MOVIE_DNA.md](MOVIE_DNA.md), накопительная персонализация — в [USER_PREFERENCE_MODEL.md](USER_PREFERENCE_MODEL.md).
 
 ## 10. Источник данных о фильмах
 
