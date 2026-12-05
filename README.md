@@ -13,6 +13,17 @@ Matchcut — веб-приложение для совместного выбо�
 - [IA](docs/IA.md) — информационная архитектура и назначение экранов.
 - [User Flows](docs/USER_FLOWS.md) — основные пользовательские сценарии и состояния.
 - [Tech Stack](docs/TECH_STACK.md) — предлагаемая архитектура и технологии.
+- [Recommendation Engine](docs/RECOMMENDATION_ENGINE.md) — pipeline подбора, Utility, NSW и Session Learning.
+- [Movie DNA](docs/MOVIE_DNA.md) — схема характеристик и разметки фильмов.
+- [User Preference Model](docs/USER_PREFERENCE_MODEL.md) — события, User History, Session Model и Taste DNA.
+
+### Рекомендуемый порядок чтения
+
+1. Product Brief и PRD — зачем и что строим.
+2. IA и User Flows — как пользователь проходит сценарий.
+3. Recommendation Engine — как формируется подборка.
+4. Movie DNA и User Preference Model — какие данные питают алгоритм.
+5. Tech Stack — как это предлагается реализовать.
 
 ## Принципы MVP
 
