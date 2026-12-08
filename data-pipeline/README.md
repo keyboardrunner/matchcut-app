@@ -37,3 +37,14 @@ The data directory is ignored by Git. Never commit tokens, raw provider dumps, o
 ## Notes
 
 The importer uses TMDB /discover/movie and /movie/{id}?append_to_response=credits,keywords. It is resumable using a local set of seen TMDB IDs. Default limit is 100 as a safety measure. TMDB attribution and terms apply. See docs/DATA_SOURCES.md.
+
+
+## Optional GitHub Actions run
+
+1. In GitHub repository Settings -> Secrets and variables -> Actions, add repository secret TMDB_API_READ_ACCESS_TOKEN.
+2. Open Actions -> TMDB catalog staging import -> Run workflow.
+3. Start with 100 films (2010–2024) and inspect the artifact.
+4. Only after reviewing coverage and output, run with target total 15,000 and years 1900–2026.
+5. Download the normalized JSONL artifact from the completed workflow run. Artifacts expire after 7 days.
+
+The workflow uploads only the normalized staging file. It does not commit catalog data, deploy the database, or call an LLM.
