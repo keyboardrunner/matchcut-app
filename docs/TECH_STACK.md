@@ -95,16 +95,17 @@
 - payload или нормализованные поля
 - updated_at
 
-### movies
-- id
-- external_source
-- external_id
-- title
-- release_year
-- runtime
-- genres
-- overview
-- poster_path
+### Movie catalog
+The canonical catalog and its supporting tables are defined in [MOVIE_DATABASE.md](./MOVIE_DATABASE.md) and the initial Supabase migration at supabase/migrations/20261208000000_movie_catalog.sql:
+- movies — canonical film record; provider IDs are not the primary key;
+- movie_external_ids — provider-to-canonical identity mapping;
+- movie_ratings — provider-specific ratings and vote counts, never averaged;
+- movie_source_evidence — provenance and permission-aware evidence references;
+- movie_dna — current Content DNA and Audience DNA profile;
+- movie_dna_versions — append-only profile history;
+- movie_import_jobs — ingestion observability and checkpoints.
+
+TMDB is the first enabled catalog adapter. Other selected providers remain disabled until their terms and data-processing permissions are confirmed.
 
 ### recommendations
 - id

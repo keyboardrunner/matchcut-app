@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://matchcut.app/schemas/movie-dna.schema.json",
+  "title": "Matchcut Movie DNA",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "movie_id", "content_dna", "audience_dna", "confidence", "dimension_evidence", "generated_at", "generator_version"],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "movie_id": {"type": "string", "format": "uuid"},
+    "content_dna": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["narrative", "emotional", "aesthetic", "viewing_experience"],
+      "properties": {
+        "narrative": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["core_themes", "subthemes", "plot_complexity", "narrative_structure", "storytelling_pace", "conflict_types", "character_driven", "plot_driven", "narrative_ambiguity", "ending_type", "twist_intensity"],
+          "properties": {
+            "core_themes": {"$ref": "#/$defs/tags"},
+            "subthemes": {"$ref": "#/$defs/tags"},
+            "plot_complexity": {"$ref": "#/$defs/measurement"},
+            "narrative_structure": {"type": ["string", "null"], "enum": ["linear", "nonlinear", "episodic", "fragmented", "circular", "anthology", null]},
+            "storytelling_pace": {"type": ["string", "null"], "enum": ["slow_burn", "moderate", "fast_paced", "variable", null]},
+            "conflict_types": {"$ref": "#/$defs/tags"},
+            "character_driven": {"$ref": "#/$defs/measurement"},
+            "plot_driven": {"$ref": "#/$defs/measurement"},
+            "narrative_ambiguity": {"$ref": "#/$defs/measurement"},
+            "ending_type": {"type": ["string", "null"], "enum": ["closed", "open", "ambiguous", "tragic", "optimistic", "bittersweet", null]},
+            "twist_intensity": {"$ref": "#/$defs/measurement"}
+          }
+        },
+        "emotional": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tension", "suspense", "anxiety", "sadness", "joy", "humor", "warmth", "awe", "discomfort", "hopefulness", "melancholy", "darkness"],
+          "properties": {
+            "tension": {"$ref": "#/$defs/measurement"},
+            "suspense": {"$ref": "#/$defs/measurement"},
+            "anxiety": {"$ref": "#/$defs/measurement"},
+            "sadness": {"$ref": "#/$defs/measurement"},
+            "joy": {"$ref": "#/$defs/measurement"},
+            "humor": {"$ref": "#/$defs/measurement"},
+            "warmth": {"$ref": "#/$defs/measurement"},
+            "awe": {"$ref": "#/$defs/measurement"},
+            "discomfort": {"$ref": "#/$defs/measurement"},
+            "hopefulness": {"$ref": "#/$defs/measurement"},
+            "melancholy": {"$ref": "#/$defs/measurement"},
+            "darkness": {"$ref": "#/$defs/measurement"}
+          }
+        },
+        "aesthetic": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["visual_style", "cinematography_style", "color_palette", "lighting_style", "atmosphere", "editing_rhythm", "sound_design", "music_style", "visual_density", "realism", "surrealism", "weirdness"],
+          "properties": {
+            "visual_style": {"$ref": "#/$defs/tags"},
+            "cinematography_style": {"$ref": "#/$defs/tags"},
+            "color_palette": {"$ref": "#/$defs/tags"},
+            "lighting_style": {"$ref": "#/$defs/tags"},
+            "atmosphere": {"$ref": "#/$defs/tags"},
+            "editing_rhythm": {"type": ["string", "null"], "enum": ["deliberate", "measured", "brisk", "rapid", "variable", null]},
+            "sound_design": {"$ref": "#/$defs/tags"},
+            "music_style": {"$ref": "#/$defs/tags"},
+            "visual_density": {"$ref": "#/$defs/measurement"},
+            "realism": {"$ref": "#/$defs/measurement"},
+            "surrealism": {"$ref": "#/$defs/measurement"},
+            "weirdness": {"$ref": "#/$defs/measurement"}
+          }
+        },
+        "viewing_experience": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cognitive_demand", "emotional_intensity", "pacing", "accessibility", "rewatchability", "conversation_potential", "group_suitability", "casual_viewing", "attention_required", "mood_dependency"],
+          "properties": {
+            "cognitive_demand": {"$ref": "#/$defs/measurement"},
+            "emotional_intensity": {"$ref": "#/$defs/measurement"},
+            "pacing": {"$ref": "#/$defs/measurement"},
+            "accessibility": {"$ref": "#/$defs/measurement"},
+            "rewatchability": {"$ref": "#/$defs/measurement"},
+            "conversation_potential": {"$ref": "#/$defs/measurement"},
+            "group_suitability": {"$ref": "#/$defs/measurement"},
+            "casual_viewing": {"$ref": "#/$defs/measurement"},
+            "attention_required": {"$ref": "#/$defs/measurement"},
+            "mood_dependency": {"$ref": "#/$defs/measurement"}
+          }
+        }
+      }
+    },
+    "audience_dna": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["audience_sentiment", "emotional_impact", "controversy", "divisiveness", "perceived_slow_pacing", "perceived_complexity", "discussion_frequency", "audience_tags"],
+      "properties": {
+        "audience_sentiment": {"$ref": "#/$defs/signed_measurement"},
+        "emotional_impact": {"$ref": "#/$defs/measurement"},
+        "controversy": {"$ref": "#/$defs/measurement"},
+        "divisiveness": {"$ref": "#/$defs/measurement"},
+        "perceived_slow_pacing": {"$ref": "#/$defs/measurement"},
+        "perceived_complexity": {"$ref": "#/$defs/measurement"},
+        "discussion_frequency": {"$ref": "#/$defs/measurement"},
+        "audience_tags": {"$ref": "#/$defs/tags"}
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overall", "dimensions"],
+      "properties": {
+        "overall": {"$ref": "#/$defs/measurement"},
+        "dimensions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/measurement"}}
+      }
+    },
+    "dimension_evidence": {
+      "type": "object",
+      "description": "Keys are JSON paths such as content_dna.emotional.tension.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "evidence_refs"],
+        "properties": {
+          "method": {"type": "string", "enum": ["rule_based", "llm_inferred", "human_reviewed", "hybrid"]},
+          "evidence_refs": {"type": "array", "items": {"type": "string"}},
+          "rationale": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "generated_at": {"type": "string", "format": "date-time"},
+    "generator_version": {"type": "string"}
+  },
+  "$defs": {
+    "measurement": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "signed_measurement": {"type": ["number", "null"], "minimum": -1, "maximum": 1},
+    "tags": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "uniqueItems": true}
+  }
+}

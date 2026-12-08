@@ -1,225 +1,185 @@
 # Movie DNA
 
-> Статус: предлагаемая схема данных для MVP. Оси, шкалы и таксономия — версия 1 и должны проверяться на реальном каталоге. Значения разметки являются оценками, а не объективной истиной о фильме.
+> Schema status: v1.0.0 proposal. Numeric values are estimates of degree/intensity, not objective truths or probabilities. Validate the rubric on a stratified human-reviewed sample before using it as a strong ranking signal.
 
-## 1. Назначение
+## 1. Purpose and boundaries
 
-Movie DNA — структурированный профиль характеристик фильма, который позволяет сопоставлять фильм с Current Vibe, Taste DNA и Session Model.
+Movie DNA is a structured, versioned profile of a film used by Candidate Retrieval, Vibe Match, Taste Match, and Session Model.
 
-Профиль сочетает:
-1. непрерывные измерения;
-2. тематические и стилистические теги;
-3. нарративные признаки;
-4. эмоциональный эффект;
-5. provenance и confidence разметки.
+Keep three concepts separate:
+- **Movie metadata**: factual catalog fields such as title, release year, runtime, genres, cast, crew, language, countries, and external IDs.
+- **Content DNA**: characteristics inferred from the film itself or permitted descriptions of its content.
+- **Audience DNA**: how audiences describe and respond to the film, based on permitted audience evidence.
 
-## 2. Принципы модели
+Provider ratings are stored separately in movie_ratings. Do not copy or average provider ratings into Content DNA. A provider's rating scale and vote count must remain intact.
 
-- Все непрерывные измерения нормализованы в диапазон [0,1].
-- Каждая ось имеет понятные крайние значения и одинаковое направление шкалы.
-- Значение null означает «нет данных», а не 0.5.
-- Не смешивать оценку характеристики и уверенность в ней.
-- Хранить источник, версию и способ получения разметки.
-- Не выдавать модельные оценки за факты, подтверждённые создателями фильма.
-- Проверять, что шкалы применимы одинаково к разным культурам и жанрам.
+## 2. Numeric scale contract
 
-## 3. Непрерывные измерения v1
+- All intensity/degree measurements use continuous numbers in [0,1].
+- These are not booleans. 0.0 means the minimum expression of that characteristic; 1.0 means the maximum expression.
+- For example, tension 0.0 = almost no sustained tension, 0.5 = moderate tension, 1.0 = extremely intense/sustained tension.
+- Null means insufficient evidence. It does not mean zero, neutral, or average.
+- Confidence is a separate [0,1] measure of evidence quality/consistency, not the strength of the characteristic.
+- Each axis needs a written definition, direction, and anchor examples.
+- Avoid false precision: values such as 0.73 are model estimates, not laboratory measurements.
 
-| Поле | 0.0 | 1.0 | Что измеряет |
-|---|---|---|---|
-| energy | Спокойный | Энергичный | Общий уровень активности и интенсивности |
-| mood | Весёлый / позитивный | Мрачный / негативный | Эмоциональная окраска |
-| tone | Лёгкий | Тяжёлый | Серьёзность и эмоциональная тяжесть подачи |
-| complexity | Простой | Сложный | Интеллектуальная / интерпретационная нагрузка |
-| atmosphere | Реалистичный | Сюрреалистичный | Степень отрыва атмосферы от повседневной реальности |
-| tension | Расслабляющий | Напряжённый | Уровень ожидания угрозы, конфликта или неопределённости |
-| emotionality | Сдержанный | Эмоционально насыщенный | Выраженность эмоционального воздействия |
-| pacing | Медленный | Быстрый | Темп повествования и монтажа |
-| darkness | Светлый | Мрачный | Темнота тем, образов и общего содержания |
-| weirdness | Конвенциональный | Странный / экспериментальный | Необычность формы, мира или повествования |
+## 3. Content DNA v1.0.0
 
-### 3.1 Различия между похожими осями
+### 3.1 Narrative DNA
 
-- **mood** — эмоциональное настроение истории; **darkness** — тяжесть и мрачность тем / образов.
-- **energy** — общая активность; **pacing** — скорость повествования.
-- **tone** — лёгкость или тяжесть подачи; **emotionality** — сила эмоционального воздействия.
-- **complexity** — насколько сложно интерпретировать историю; **weirdness** — насколько она необычна относительно конвенций.
+| Field | Type | Meaning |
+|---|---|---|
+| core_themes | string[] | Main ideas explored |
+| subthemes | string[] | Secondary ideas |
+| plot_complexity | float/null | Complexity of plot construction and interpretation |
+| narrative_structure | enum/null | linear, nonlinear, episodic, fragmented, circular, anthology |
+| storytelling_pace | enum/null | slow_burn, moderate, fast_paced, variable |
+| conflict_types | string[] | e.g. internal, interpersonal, social, political, survival |
+| character_driven | float/null | Degree to which character choices drive the film |
+| plot_driven | float/null | Degree to which events/mechanics drive the film |
+| narrative_ambiguity | float/null | Degree of unresolved interpretation |
+| ending_type | enum/null | closed, open, ambiguous, tragic, optimistic, bittersweet |
+| twist_intensity | float/null | Strength/prominence of major reversals or reveals |
 
-Оси могут коррелировать, но не должны быть взаимозаменяемыми.
+### 3.2 Emotional DNA
 
-## 4. Теги
+All numeric fields are float/null in [0,1].
 
-Непрерывные оси не описывают содержание полностью. Дополнительно поддерживаются наборы тегов.
+| Field | Meaning |
+|---|---|
+| tension | Sustained pressure from threat, conflict, or uncertainty |
+| suspense | Anticipation about what will happen next |
+| anxiety | Unease, worry, or dread experienced by the viewer |
+| sadness | Degree of sadness the film tends to evoke |
+| joy | Degree of positive delight or happiness |
+| humor | Prominence/intensity of comic effect |
+| warmth | Emotional warmth, affection, or tenderness |
+| awe | Wonder, grandeur, or astonishment |
+| discomfort | Deliberately unsettling or uncomfortable effect |
+| hopefulness | Optimism or sense of possibility |
+| melancholy | Reflective, wistful, or subdued sadness |
+| darkness | Thematic/tonal bleakness and grimness |
 
-### 4.1 Themes
+These dimensions can coexist. High humor does not imply low tension; high sadness does not imply low warmth. They describe the overall film experience, not individual scenes.
 
-Примеры:
-- loneliness;
-- revenge;
-- friendship;
-- coming_of_age;
-- alienation;
-- family;
-- identity;
-- grief;
-- ambition;
-- justice;
-- memory;
-- survival.
+### 3.3 Aesthetic DNA
 
-Список расширяемый. Это не закрытая таксономия.
+| Field | Type | Meaning |
+|---|---|---|
+| visual_style | string[] | e.g. naturalistic, expressionist, surreal, minimalist |
+| cinematography_style | string[] | e.g. handheld, symmetrical, long takes, static framing |
+| color_palette | string[] | e.g. muted, saturated, monochrome, warm, cold |
+| lighting_style | string[] | e.g. high contrast, natural light, low-key |
+| atmosphere | string[] | e.g. oppressive, dreamlike, intimate, expansive |
+| editing_rhythm | enum/null | deliberate, measured, brisk, rapid, variable |
+| sound_design | string[] | e.g. immersive, sparse, abrasive, ambient |
+| music_style | string[] | e.g. orchestral, electronic, jazz, minimal, none |
+| visual_density | float/null | Degree of visual information/detail |
+| realism | float/null | Degree of grounded realism |
+| surrealism | float/null | Degree of dreamlike/unreal imagery or logic |
+| weirdness | float/null | Degree of unconventional form, world, or storytelling |
 
-### 4.2 Visual style
+### 3.4 Viewing Experience
 
-Примеры:
-- neon;
-- minimalism;
-- retro;
-- naturalism;
-- expressionism;
-- dreamlike;
-- monochrome;
-- handheld;
-- lush_cinematography.
+All numeric fields are float/null in [0,1].
 
-### 4.3 Narrative devices
+| Field | Meaning |
+|---|---|
+| cognitive_demand | Attention and interpretation effort required |
+| emotional_intensity | Overall strength of emotional engagement |
+| pacing | Slow-to-fast perceived viewing pace |
+| accessibility | Ease of following and entering the story |
+| rewatchability | Potential to reward repeat viewing |
+| conversation_potential | Likelihood of prompting discussion |
+| group_suitability | Suitability for a shared/group viewing context |
+| casual_viewing | Suitability for low-attention, casual viewing |
+| attention_required | Degree of sustained attention required |
+| mood_dependency | How much enjoyment may depend on the viewer's current mood |
 
-Примеры:
-- nonlinear_narrative;
-- mystery;
-- road_movie;
-- unreliable_narrator;
-- ensemble_cast;
-- bottle_story;
-- time_loop;
-- coming_of_age;
-- heist;
-- investigation.
+Group suitability and casual viewing are hypotheses about a broad audience, not guarantees for every group.
 
-### 4.4 Emotional effects
+## 4. Audience DNA v1.0.0
 
-Примеры:
-- anxiety;
-- nostalgia;
-- exhilaration;
-- melancholy;
-- wonder;
-- catharsis;
-- unease;
-- warmth;
-- dread.
+Audience DNA must be based on permitted, sufficiently representative audience evidence. Do not infer it from synopsis or metadata alone.
 
-Теги должны иметь стабильные machine-readable IDs и человекочитаемые локализованные labels.
+| Field | Type | Meaning |
+|---|---|---|
+| audience_sentiment | float/null [-1,1] | Aggregate positive/negative tone of audience reactions |
+| emotional_impact | float/null [0,1] | How strongly viewers report being affected |
+| controversy | float/null [0,1] | Degree of public disagreement/controversy |
+| divisiveness | float/null [0,1] | Degree to which audience reactions split into opposing groups |
+| perceived_slow_pacing | float/null [0,1] | Frequency/intensity of audience perception that pacing is slow |
+| perceived_complexity | float/null [0,1] | Audience perception of complexity |
+| discussion_frequency | float/null [0,1] | Relative frequency of substantive discussion |
+| audience_tags | string[] | Recurrent audience descriptors |
 
-## 5. Жанры и метаданные
+Audience DNA is a summary of audience response, not an objective description of the film. Keep audience cohorts and provider origins separate where data permits.
 
-Жанры и фактические метаданные хранятся отдельно от Movie DNA:
-- genres;
-- release_year;
-- runtime_minutes;
-- original_language;
-- country_of_production;
-- content_advisories (если есть надёжный источник);
-- people / cast / crew;
-- synopsis;
-- external identifiers.
+## 5. Source ratings
 
-Жанр не заменяет профиль настроения. Два триллера могут иметь совершенно разные energy, tone и pacing.
+Store each provider rating independently in movie_ratings:
+- provider: tmdb, imdb, letterboxd, kinopoisk, rotten_tomatoes;
+- rating_type: user_rating, critic_score, audience_score;
+- score and original scale min/max;
+- vote_count;
+- fetched_at and source URL.
 
-## 6. Предлагаемый контракт данных
+Examples of distinct measures include IMDb/TMDB-style user ratings, Letterboxd member ratings, Kinopoisk rating, Rotten Tomatoes Tomatometer (critics) and Popcornmeter (audience). Do not average them into one universal score.
 
-Иллюстративная структура. Числа не являются оценкой конкретного фильма.
+## 6. Provenance and confidence
 
-~~~~json
-{
-  "schema_version": "1.0",
-  "movie_id": "movie_123",
-  "dimensions": {
-    "energy": 0.7,
-    "mood": 0.8,
-    "tone": 0.6,
-    "complexity": 0.9,
-    "atmosphere": 0.8,
-    "tension": 0.9,
-    "emotionality": 0.6,
-    "pacing": 0.5,
-    "darkness": 0.8,
-    "weirdness": 0.7
-  },
-  "tags": {
-    "themes": ["alienation", "identity"],
-    "visual_style": ["neon", "dreamlike"],
-    "narrative_devices": ["nonlinear_narrative"],
-    "emotional_effects": ["unease", "melancholy"]
-  },
-  "confidence": {
-    "overall": 0.75,
-    "dimensions": {
-      "energy": 0.8,
-      "mood": 0.7
-    }
-  },
-  "provenance": {
-    "method": "editorial",
-    "source": "internal",
-    "reviewed_at": null
-  }
-}
-~~~~
+For each non-null inferred dimension store:
+- value;
+- confidence;
+- evidence references (source IDs or hashes);
+- method: rule_based, llm_inferred, human_reviewed, hybrid;
+- optional short rationale.
 
-Правила контракта:
-- movie_id ссылается на каноническую сущность фильма.
-- Каждая размерность может быть null, если данных недостаточно.
-- confidence хранится отдельно от значения.
-- schema_version обязателен.
-- provenance.method может быть editorial, model_assisted или human_reviewed.
-- Теги валидируются по реестру.
+The JSON contract is schemas/movie-dna.schema.json. The top-level dimension_evidence map uses paths such as content_dna.emotional.tension. Store schema_version, generator_version, model/prompt version, and generated_at.
 
-## 7. Разметка и контроль качества
+## 7. Legacy core dimensions
 
-Предлагаемый процесс:
-1. Получить базовые метаданные из разрешённого источника.
-2. Создать Movie DNA по утверждённой схеме.
-3. Сохранять происхождение каждой оценки.
-4. Для важных или спорных характеристик предусмотреть человеческую проверку.
-5. Выявлять низкую уверенность и пропуски.
-6. Переразмечать при изменении схемы с сохранением версии.
+The earlier 10-axis prototype (energy, mood, tone, complexity, atmosphere, tension, emotionality, pacing, darkness, weirdness) is retained as a conceptual reference, not a second competing schema. Map these concepts into v1.0.0 as follows:
+- energy -> emotional / viewing_experience interpretation; add only if tests show it is useful as a distinct axis;
+- mood -> audience-independent emotional tone, to be represented by the combination of emotional fields rather than one overloaded axis;
+- tone -> narrative/overall tone, represented by darkness and emotional profile;
+- complexity -> narrative.plot_complexity and viewing_experience.cognitive_demand;
+- atmosphere -> aesthetic.atmosphere;
+- tension -> emotional.tension;
+- emotionality -> viewing_experience.emotional_intensity;
+- pacing -> narrative.storytelling_pace and viewing_experience.pacing;
+- darkness -> emotional.darkness;
+- weirdness -> aesthetic.weirdness.
 
-LLM может помогать предложить начальную разметку, но её результат должен проходить валидацию и не считаться ground truth автоматически.
+Do not store duplicate aliases in the production schema unless a measured retrieval use case requires them.
 
-## 8. Использование в алгоритме
+## 8. Processing principles
 
-- Числовые измерения участвуют в Vibe Match и Taste Match.
-- Теги используются для тематического совпадения и семантического retrieval.
-- Жанры и метаданные могут участвовать в retrieval и явных ограничениях.
-- Confidence влияет на вес доказательства / уверенность результата.
-- Отсутствующие значения не должны трактоваться как отрицательные.
+1. Metadata ingestion and DNA generation are separate jobs.
+2. Use only source material whose storage and LLM processing are permitted.
+3. Do not infer Audience DNA from Content DNA.
+4. Do not infer Content DNA from ratings alone.
+5. Missing evidence yields null and lower overall completeness.
+6. LLM outputs must pass JSON Schema and semantic validation.
+7. Preserve every prior DNA version; never overwrite history.
+8. Route low-confidence or contradictory profiles to needs_review.
 
-Movie DNA не определяет групповую полезность самостоятельно: это вход для Individual Utility, а NSW рассчитывается отдельно.
+## 9. Not in scope
 
-## 9. Не входит в v1
+- a universal film-quality score;
+- prediction that a specific person will like a film;
+- box-office prediction;
+- individual critic taste profiles;
+- scene-by-scene annotation;
+- streaming availability without a current licensed source.
 
-- субъективный рейтинг качества фильма;
-- прогноз кассового успеха;
-- оценка «хороший / плохой фильм»;
-- персональный вкус конкретного критика;
-- гарантия, что пользователь посмотрел или не посмотрел фильм;
-- доступность фильма на стриминговом сервисе без актуального источника.
+## 10. Quality criteria
 
-## 10. Критерии качества
-
-- Все числовые значения валидируются диапазоном [0,1] или null.
-- Каждая ось имеет документированные крайние значения.
-- Отсутствующее значение не подменяется нейтральным.
-- Значение и confidence хранятся раздельно.
-- Теги принадлежат контролируемому реестру.
-- Любая запись имеет версию схемы и provenance.
-- Разметка может быть обновлена без потери истории предыдущей версии.
-
-## 11. Открытые вопросы
-
-- Нужна ли отдельная ось для юмора / comedicness?
-- Нужны ли явные content intensity / disturbing content signals?
-- Какие теги должны войти в начальный контролируемый словарь?
-- Как калибровать оценки между разметчиками?
-- Какие поля доступны из выбранного каталога и какие нужно создавать самостоятельно?
+- Values are null or within the documented range.
+- Booleans are invalid for intensity axes.
+- Confidence is separate from value.
+- Audience claims have audience evidence.
+- Every inferred value has provenance.
+- Tags use stable machine-readable identifiers.
+- Schema and generator versions are present.
+- The profile can be recalculated without losing prior versions.
