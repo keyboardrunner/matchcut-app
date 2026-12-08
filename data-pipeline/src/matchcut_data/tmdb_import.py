@@ -133,7 +133,7 @@ def normalize_movie(discover: dict[str, Any], details: dict[str, Any]) -> dict[s
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Stage a bounded TMDB feature-film catalog sample as JSONL.")
-    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument("--limit", type=int, default=100, help="Target total unique films in local checkpoint, not additional films for this run.")
     parser.add_argument("--from-year", type=int, default=2000)
     parser.add_argument("--to-year", type=int, default=datetime.now(timezone.utc).year)
     parser.add_argument("--language", default="en-US")
@@ -161,11 +161,15 @@ def main() -> int:
     seen = load_seen(state_file)
     imported = 0
     calls = 0
+    remaining_target = max(0, args.limit - len(seen))
 
-    print(f"Starting TMDB import; already seen IDs: {len(seen)}; target this run: {args.limit}.")
+    if remaining_target == 0:
+        print(f"Target already reached: {len(seen)} unique IDs in checkpoint.")
+        return 0
+    print(f"Starting TMDB import; already seen IDs: {len(seen)}; target total: {args.limit}; remaining: {remaining_target}.")
     try:
         for year in range(args.from_year, args.to_year + 1):
-            if imported >= args.limit:
+            if imported >= remaining_target:
                 break
             for sort_by in ("popularity.desc", "vote_count.desc"):
                 if imported >= args.limit:
@@ -207,7 +211,7 @@ def main() -> int:
                         imported += 1
                         save_seen(state_file, seen)
                         if imported % 25 == 0:
-                            print(f"Staged {imported}/{args.limit}; known IDs: {len(seen)}")
+                            print(f"Staged {len(seen)}/{args.limit} total unique films; this run added {imported}")
                         if imported >= args.limit:
                             break
                         time.sleep(max(0.0, args.delay))
@@ -224,7 +228,7 @@ def main() -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
-    print(f"Finished. New films staged: {imported}; total seen IDs: {len(seen)}; API calls: {calls}.")
+    print(f"Finished. New films staged this run: {imported}; total seen IDs: {len(seen)}; API calls: {calls}.")
     print(f"Normalized output: {normalized_file}")
     return 0
 
