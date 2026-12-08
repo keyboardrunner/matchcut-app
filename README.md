@@ -4,40 +4,47 @@ Matchcut — веб-приложение для совместного выбо�
 
 ## Статус проекта
 
-Проект находится на стадии продуктового определения и подготовки к реализации MVP. Документы описывают целевое поведение и предварительные технические решения; они не означают, что функциональность уже реализована.
+Проект находится на стадии продуктового определения и подготовки к реализации MVP. Документы описывают целевое поведение и предварительные технические решения; наличие документации или staging-скрипта не означает, что приложение, production database или каталог уже развернуты.
 
 ## Документация
 
-- [Product Brief](docs/PRODUCT_BRIEF.md) — проблема, аудитория, ценность и границы продукта.
-- [PRD](docs/PRD.md) — требования к MVP и критерии приёмки.
-- [IA](docs/IA.md) — информационная архитектура и назначение экранов.
-- [User Flows](docs/USER_FLOWS.md) — основные пользовательские сценарии и состояния.
-- [Tech Stack](docs/TECH_STACK.md) — предлагаемая архитектура и технологии.
-- [Recommendation Engine](docs/RECOMMENDATION_ENGINE.md) — pipeline подбора, Utility, NSW и Session Learning.
-- [Movie DNA](docs/MOVIE_DNA.md) — схема характеристик и разметки фильмов.
-- [User Preference Model](docs/USER_PREFERENCE_MODEL.md) — события, User History, Session Model и Taste DNA.
-
-### Рекомендуемый порядок чтения
-
-1. Product Brief и PRD — зачем и что строим.
-2. IA и User Flows — как пользователь проходит сценарий.
-3. Recommendation Engine — как формируется подборка.
-4. Movie DNA и User Preference Model — какие данные питают алгоритм.
-5. Tech Stack — как это предлагается реализовать.
+- [Product Brief](docs/PRODUCT_BRIEF.md)
+- [PRD](docs/PRD.md)
+- [IA](docs/IA.md)
+- [User Flows](docs/USER_FLOWS.md)
+- [Tech Stack](docs/TECH_STACK.md)
+- [Recommendation Engine](docs/RECOMMENDATION_ENGINE.md)
+- [Movie DNA](docs/MOVIE_DNA.md)
+- [User Preference Model](docs/USER_PREFERENCE_MODEL.md)
+- [Movie Database Architecture](docs/MOVIE_DATABASE.md)
+- [Data Sources & Access](docs/DATA_SOURCES.md)
+- [Data Ingestion Pipeline](docs/DATA_INGESTION.md)
+- [Movie DNA Generator](docs/MOVIE_DNA_GENERATOR.md)
+- [Data Quality](docs/DATA_QUALITY.md)
+- [Movie DNA JSON Schema](schemas/movie-dna.schema.json)
+- [Data Pipeline README](data-pipeline/README.md)
 
 ## Принципы MVP
 
 - Web App first.
 - Guest-first: участие без обязательной регистрации.
-- Без онбординга: интерфейс должен быть понятен из контекста.
-- Movie Night — центральная сущность продукта.
-- Сначала прозрачный детерминированный matching, без обязательного использования LLM.
+- Без онбординга.
+- Movie Night — центральная сущность.
+- Matching — прозрачный и детерминированный; LLM не является обязательной зависимостью Recommendation Engine.
 - Фокус на совместном решении, а не на создании ещё одного каталога фильмов.
+
+## Data foundation
+
+- TMDB — первый источник каталога и метаданных.
+- IMDb, Letterboxd, Kinopoisk и Rotten Tomatoes — выбранные дополнительные источники рейтингов/отзывов, но их интеграции включаются только после подтверждения условий доступа, хранения и LLM-обработки.
+- Локальный TMDB staging importer находится в data-pipeline/.
+- Staging JSONL и API credentials не хранятся в Git.
+- Каталог и Movie DNA — разные сущности; provider ratings не усредняются.
 
 ## Быстрый старт
 
-Инструкции по установке и запуску появятся после выбора и настройки приложения. До этого момента команды запуска намеренно не указаны.
+Инструкции по импорту каталога находятся в data-pipeline/README.md. Для реального запроса нужен TMDB API Read Access Token, который не включается в репозиторий.
 
 ## Решения и предположения
 
-Документы отделяют подтверждённые продуктовые принципы от предварительных гипотез. Если реализация или исследование опровергает гипотезу, обновляйте соответствующий документ и связанные требования. Не считайте неподтверждённые параметры окончательными.
+Документы отделяют подтверждённые решения от гипотез. Если исследование или реализация опровергает гипотезу, обновляйте соответствующие документы. Не считайте неподтверждённые параметры окончательными.
