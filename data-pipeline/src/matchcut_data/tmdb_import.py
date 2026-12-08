@@ -172,10 +172,10 @@ def main() -> int:
             if imported >= remaining_target:
                 break
             for sort_by in ("popularity.desc", "vote_count.desc"):
-                if imported >= args.limit:
+                if imported >= remaining_target:
                     break
                 for page in range(1, args.max_pages_per_year + 1):
-                    if imported >= args.limit:
+                    if imported >= remaining_target:
                         break
                     params: dict[str, Any] = {
                         "language": args.language,
@@ -212,7 +212,7 @@ def main() -> int:
                         save_seen(state_file, seen)
                         if imported % 25 == 0:
                             print(f"Staged {len(seen)}/{args.limit} total unique films; this run added {imported}")
-                        if imported >= args.limit:
+                        if imported >= remaining_target:
                             break
                         time.sleep(max(0.0, args.delay))
                     if page >= min(int(response.get("total_pages") or page), args.max_pages_per_year):
