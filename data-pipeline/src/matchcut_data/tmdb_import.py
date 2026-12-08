@@ -19,7 +19,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 API_BASE = "https://api.themoviedb.org/3"
-DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
 class TMDBError(RuntimeError):
@@ -205,8 +205,8 @@ def main() -> int:
                         append_jsonl(normalized_file, normalize_movie(candidate, details))
                         seen.add(tmdb_id)
                         imported += 1
+                        save_seen(state_file, seen)
                         if imported % 25 == 0:
-                            save_seen(state_file, seen)
                             print(f"Staged {imported}/{args.limit}; known IDs: {len(seen)}")
                         if imported >= args.limit:
                             break
