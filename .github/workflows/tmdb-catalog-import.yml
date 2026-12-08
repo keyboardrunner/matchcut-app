@@ -1,0 +1,67 @@
+name: TMDB catalog staging import
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Target total number of unique films to stage
+        required: true
+        default: "100"
+        type: string
+      from_year:
+        description: First release year
+        required: true
+        default: "2010"
+        type: string
+      to_year:
+        description: Last release year
+        required: true
+        default: "2024"
+        type: string
+      min_votes:
+        description: Minimum TMDB vote count (0 disables this filter)
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  import-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline
+        working-directory: data-pipeline
+        run: python -m pip install -e .
+
+      - name: Import TMDB catalog
+        env:
+          TMDB_API_READ_ACCESS_TOKEN: \${{ secrets.TMDB_API_READ_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$TMDB_API_READ_ACCESS_TOKEN" ]; then
+            echo "Repository secret TMDB_API_READ_ACCESS_TOKEN is missing."
+            exit 1
+          fi
+          matchcut-tmdb-import \
+            --limit "\${{ inputs.limit }}" \
+            --from-year "\${{ inputs.from_year }}" \
+            --to-year "\${{ inputs.to_year }}" \
+            --min-votes "\${{ inputs.min_votes }}"
+
+      - name: Upload normalized staging catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchcut-tmdb-catalog-\${{ github.run_id }}
+          path: data-pipeline/data/normalized/movies.jsonl
+          if-no-files-found: error
+          retention-days: 7
