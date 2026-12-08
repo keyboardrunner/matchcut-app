@@ -46,22 +46,22 @@ jobs:
 
       - name: Import TMDB catalog
         env:
-          TMDB_API_READ_ACCESS_TOKEN: \${{ secrets.TMDB_API_READ_ACCESS_TOKEN }}
+          TMDB_API_READ_ACCESS_TOKEN: ${{ secrets.TMDB_API_READ_ACCESS_TOKEN }}
         run: |
           if [ -z "$TMDB_API_READ_ACCESS_TOKEN" ]; then
             echo "Repository secret TMDB_API_READ_ACCESS_TOKEN is missing."
             exit 1
           fi
           matchcut-tmdb-import \
-            --limit "\${{ inputs.limit }}" \
-            --from-year "\${{ inputs.from_year }}" \
-            --to-year "\${{ inputs.to_year }}" \
-            --min-votes "\${{ inputs.min_votes }}"
+            --limit "${{ inputs.limit }}" \
+            --from-year "${{ inputs.from_year }}" \
+            --to-year "${{ inputs.to_year }}" \
+            --min-votes "${{ inputs.min_votes }}"
 
       - name: Upload normalized staging catalog
         uses: actions/upload-artifact@v4
         with:
-          name: matchcut-tmdb-catalog-\${{ github.run_id }}
+          name: matchcut-tmdb-catalog-${{ github.run_id }}
           path: data-pipeline/data/normalized/movies.jsonl
           if-no-files-found: error
           retention-days: 7
