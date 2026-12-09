@@ -279,7 +279,6 @@ def main() -> int:
                     break
         save_seen(state_file, seen)
     except KeyboardInterrupt:
-    except KeyboardInterrupt:
         save_seen(state_file, seen)
         print("Interrupted. Checkpoint saved; rerun to continue.", file=sys.stderr)
         return 130
