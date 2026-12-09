@@ -62,7 +62,7 @@ def request_json(path: str, params: dict[str, Any], token: str, timeout: int = 3
 def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\\n")
+        file.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
 def load_seen(path: Path) -> set[int]:
@@ -74,7 +74,7 @@ def load_seen(path: Path) -> set[int]:
 def save_seen(path: Path, seen: set[int]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
-    temp.write_text("\\n".join(str(value) for value in sorted(seen)) + "\\n", encoding="utf-8")
+    temp.write_text("\n".join(str(value) for value in sorted(seen)) + "\n", encoding="utf-8")
     temp.replace(path)
 
 
