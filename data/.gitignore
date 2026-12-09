@@ -2,4 +2,9 @@
 *
 !.gitignore
 !README.md
-!.gitkeep
+!catalog/
+!staging/
+!samples/
+!catalog/.gitkeep
+!staging/.gitkeep
+!samples/.gitkeep
