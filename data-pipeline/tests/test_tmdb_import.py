@@ -1,6 +1,9 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from matchcut_data.tmdb_import import normalize_movie
+from matchcut_data.tmdb_import import append_jsonl, load_seen, normalize_movie, save_seen
 
 
 class NormalizeMovieTests(unittest.TestCase):
@@ -41,6 +44,23 @@ class NormalizeMovieTests(unittest.TestCase):
         self.assertIsNone(result["runtime_minutes"])
         self.assertEqual(result["genres"], [])
         self.assertEqual(result["cast"], [])
+
+
+    def test_append_jsonl_writes_one_valid_json_object_per_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "movies.jsonl"
+            append_jsonl(path, {"tmdb_id": 1, "title": "First"})
+            append_jsonl(path, {"tmdb_id": 2, "title": "Second"})
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertEqual([json.loads(line)["tmdb_id"] for line in lines], [1, 2])
+
+    def test_seen_checkpoint_uses_real_newlines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seen.txt"
+            save_seen(path, {3, 1, 2})
+            self.assertEqual(path.read_text(encoding="utf-8").splitlines(), ["1", "2", "3"])
+            self.assertEqual(load_seen(path), {1, 2, 3})
 
 
 if __name__ == "__main__":
