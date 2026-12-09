@@ -1,0 +1,10 @@
+# Generated and provider-sourced data stays out of Git.
+*
+!.gitignore
+!README.md
+!catalog/
+!staging/
+!samples/
+!catalog/.gitkeep
+!staging/.gitkeep
+!samples/.gitkeep

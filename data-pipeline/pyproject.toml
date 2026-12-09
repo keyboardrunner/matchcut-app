@@ -4,13 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "matchcut-data-pipeline"
-version = "0.1.0"
-description = "Staging data ingestion tools for Matchcut movie catalog"
+version = "0.2.0"
+description = "Staging data ingestion and catalog quality tools for Matchcut movie catalog"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
 matchcut-tmdb-import = "matchcut_data.tmdb_import:main"
+matchcut-catalog-validate = "matchcut_data.catalog_validation:main"
+matchcut-catalog-promote = "matchcut_data.catalog_promote:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
