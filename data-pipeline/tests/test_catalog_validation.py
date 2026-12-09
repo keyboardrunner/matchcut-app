@@ -34,6 +34,24 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(report["record_count"], 2)
         self.assertEqual(report["unique_tmdb_id_count"], 2)
 
+    def test_reports_year_language_genre_and_country_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = validate_catalog(self.write_jsonl(directory, [
+                movie(1, release_year=2019, release_date="2019-01-01",
+                      original_language="ko",
+                      genres=[{"name": "Drama"}, {"name": "Thriller"}],
+                      production_countries=[{"name": "South Korea"}]),
+                movie(2, release_year=2020, release_date="2020-01-01",
+                      original_language="en",
+                      genres=[{"name": "Drama"}],
+                      production_countries=[{"name": "United States"}]),
+            ]))
+        self.assertEqual(report["unique_year_count"], 2)
+        self.assertEqual(report["release_year_distribution"], {"2019": 1, "2020": 1})
+        self.assertEqual(report["original_language_distribution"], {"ko": 1, "en": 1})
+        self.assertEqual(report["genre_distribution"], {"Drama": 2, "Thriller": 1})
+        self.assertEqual(report["production_country_distribution"], {"South Korea": 1, "United States": 1})
+
     def test_duplicate_ids_fail(self):
         with tempfile.TemporaryDirectory() as directory:
             report = validate_catalog(self.write_jsonl(directory, [movie(1), movie(1)]))

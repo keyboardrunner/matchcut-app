@@ -19,7 +19,9 @@
 
 Target 10,000–15,000 films. Use year-partitioned /discover/movie requests and multiple ranking passes (popularity.desc and vote_count.desc), deduplicated by TMDB ID. This is less repetitive than a single global top list.
 
-Initial filters: include_adult=false, include_video=false, feature films only. Keep a low-vote discovery pass for less popular titles; do not apply a hard minimum rating. Record the query and ranking pass for every imported candidate. Review language, region, decade, and genre coverage after the first sample.
+The initial 100-film engineering sample uses an even per-year quota across the requested inclusive year range. Within each year, the quota is split between popularity and vote-count ranking passes. The importer continues paging when the second pass returns IDs already collected by the first pass. Checkpointing also counts existing staged records by release year so interrupted runs can resume without concentrating the remainder in the first year.
+
+Initial filters: include_adult=false, include_video=false, feature films only. Use a low vote-count floor (10 for the initial sample), not a hard minimum rating. `language=en-US` localizes TMDB response text; it does not restrict films to English-language productions. Original language and production-country coverage are measured separately. The validation report includes release-year, original-language, genre, and production-country distributions. Equal year allocation is an engineering coverage rule, not a claim that the resulting sample represents real-world viewing demand. See `CATALOG_SAMPLING.md` for the sampling rationale and next-stage criteria.
 
 ## Reliability
 

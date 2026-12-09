@@ -131,6 +131,34 @@ def normalize_movie(discover: dict[str, Any], details: dict[str, Any]) -> dict[s
     }
 
 
+def allocate_year_quotas(limit: int, from_year: int, to_year: int) -> dict[int, int]:
+    """Split a target evenly across every inclusive release year."""
+    if limit < 0 or from_year > to_year:
+        raise ValueError("Invalid limit or year range.")
+    years = list(range(from_year, to_year + 1))
+    base, remainder = divmod(limit, len(years))
+    return {year: base + (1 if index < remainder else 0) for index, year in enumerate(years)}
+
+
+def load_year_counts(path: Path) -> dict[int, int]:
+    """Count already staged records by release year for resumable imports."""
+    counts: dict[int, int] = {}
+    if not path.exists():
+        return counts
+    with path.open("r", encoding="utf-8") as source:
+        for line in source:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+                year = record.get("release_year") if isinstance(record, dict) else None
+                if isinstance(year, int) and not isinstance(year, bool):
+                    counts[year] = counts.get(year, 0) + 1
+            except json.JSONDecodeError:
+                continue
+    return counts
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Stage a bounded TMDB feature-film catalog sample as JSONL.")
     parser.add_argument("--limit", type=int, default=100, help="Target total unique films in local checkpoint, not additional films for this run.")
@@ -166,17 +194,36 @@ def main() -> int:
     if remaining_target == 0:
         print(f"Target already reached: {len(seen)} unique IDs in checkpoint.")
         return 0
-    print(f"Starting TMDB import; already seen IDs: {len(seen)}; target total: {args.limit}; remaining: {remaining_target}.")
+    year_quotas = allocate_year_quotas(args.limit, args.from_year, args.to_year)
+    year_counts = load_year_counts(normalized_file)
+    print(
+        f"Starting stratified TMDB import; already seen IDs: {len(seen)}; "
+        f"target total: {args.limit}; remaining: {remaining_target}; "
+        f"year quotas: {year_quotas}."
+    )
     try:
-        for year in range(args.from_year, args.to_year + 1):
+        for year, year_quota in year_quotas.items():
             if imported >= remaining_target:
                 break
-            for sort_by in ("popularity.desc", "vote_count.desc"):
+            already_in_year = year_counts.get(year, 0)
+            popularity_quota = (year_quota + 1) // 2
+            popularity_remaining = max(0, popularity_quota - min(already_in_year, popularity_quota))
+            passes = [
+                ("popularity.desc", popularity_remaining),
+                ("vote_count.desc", None),
+            ]
+
+            for sort_by, configured_target in passes:
                 if imported >= remaining_target:
                     break
-                for page in range(1, args.max_pages_per_year + 1):
-                    if imported >= remaining_target:
-                        break
+                if sort_by == "vote_count.desc":
+                    pass_target = max(0, year_quota - year_counts.get(year, 0))
+                else:
+                    pass_target = configured_target or 0
+                pass_added = 0
+                page = 1
+
+                while pass_added < pass_target and page <= args.max_pages_per_year:
                     params: dict[str, Any] = {
                         "language": args.language,
                         "page": page,
@@ -194,7 +241,10 @@ def main() -> int:
                     results = response.get("results") or []
                     if not results:
                         break
+
                     for candidate in results:
+                        if imported >= remaining_target or pass_added >= pass_target:
+                            break
                         tmdb_id = candidate.get("id")
                         if not isinstance(tmdb_id, int) or tmdb_id in seen:
                             continue
@@ -209,15 +259,24 @@ def main() -> int:
                         append_jsonl(normalized_file, normalize_movie(candidate, details))
                         seen.add(tmdb_id)
                         imported += 1
+                        pass_added += 1
+                        year_counts[year] = year_counts.get(year, 0) + 1
                         save_seen(state_file, seen)
-                        if imported % 25 == 0:
-                            print(f"Staged {len(seen)}/{args.limit} total unique films; this run added {imported}")
-                        if imported >= remaining_target:
-                            break
+                        if imported % 10 == 0:
+                            print(
+                                f"Staged {len(seen)}/{args.limit}; "
+                                f"year {year}: {year_counts[year]}/{year_quota}; "
+                                f"this run added {imported}"
+                            )
                         time.sleep(max(0.0, args.delay))
+
                     if page >= min(int(response.get("total_pages") or page), args.max_pages_per_year):
                         break
+                    page += 1
                     time.sleep(max(0.0, args.delay))
+
+                if year_counts.get(year, 0) >= year_quota:
+                    break
         save_seen(state_file, seen)
     except KeyboardInterrupt:
         save_seen(state_file, seen)

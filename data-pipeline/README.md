@@ -21,6 +21,8 @@ Create a token in your TMDB account API settings. Never commit it.
 
     matchcut-tmdb-import --limit 100 --from-year 2010 --to-year 2024
 
+The sample target is distributed evenly across all requested release years, with popularity and vote-count passes within each year. The validation report includes year, original-language, genre, and production-country coverage. See [`docs/CATALOG_SAMPLING.md`](../docs/CATALOG_SAMPLING.md).
+
 ## Validate staging
 
     matchcut-catalog-validate --input data/normalized/movies.jsonl --report data/validation/report.json

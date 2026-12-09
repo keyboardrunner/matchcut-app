@@ -50,3 +50,8 @@ Matchcut — веб-приложение для совместного выбо�
 ## Решения и предположения
 
 Документы отделяют подтверждённые решения от гипотез. Если исследование или реализация опровергает гипотезу, обновляйте соответствующие документы. Не считайте неподтверждённые параметры окончательными.
+
+## Data pipeline
+
+See [`docs/DATA_INGESTION.md`](docs/DATA_INGESTION.md) for the ingestion workflow and [`docs/CATALOG_SAMPLING.md`](docs/CATALOG_SAMPLING.md) for the catalog sampling strategy.
+

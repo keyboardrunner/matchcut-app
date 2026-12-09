@@ -17,6 +17,10 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
     rows = 0
     valid_rows = 0
     field_presence: Counter[str] = Counter()
+    year_distribution: Counter[str] = Counter()
+    genre_distribution: Counter[str] = Counter()
+    language_distribution: Counter[str] = Counter()
+    country_distribution: Counter[str] = Counter()
     optional_fields = (
         "original_title", "release_date", "runtime_minutes", "original_language",
         "production_countries", "genres", "synopsis", "keywords", "directors",
@@ -63,6 +67,25 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
                 errors.append({"line": line_number, "code": "invalid_provider", "message": "provider must be 'tmdb'."})
             if not isinstance(movie.get("title"), str) or not movie["title"].strip():
                 errors.append({"line": line_number, "code": "missing_title", "message": "title must be a non-empty string."})
+
+            release_year_value = movie.get("release_year")
+            if isinstance(release_year_value, int) and not isinstance(release_year_value, bool):
+                year_distribution[str(release_year_value)] += 1
+            language_value = movie.get("original_language")
+            if isinstance(language_value, str) and language_value:
+                language_distribution[language_value] += 1
+            genres_value = movie.get("genres")
+            if isinstance(genres_value, list):
+                for genre in genres_value:
+                    if isinstance(genre, dict) and isinstance(genre.get("name"), str) and genre["name"]:
+                        genre_distribution[genre["name"]] += 1
+            countries_value = movie.get("production_countries")
+            if isinstance(countries_value, list):
+                for country in countries_value:
+                    if isinstance(country, dict):
+                        country_name = country.get("name") or country.get("iso_3166_1")
+                        if isinstance(country_name, str) and country_name:
+                            country_distribution[country_name] += 1
 
             release_date = movie.get("release_date")
             if release_date is not None:
@@ -128,6 +151,11 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
         "errors": errors,
         "warnings": warnings,
         "field_fill_rates": fill_rates,
+        "unique_year_count": len(year_distribution),
+        "release_year_distribution": dict(sorted(year_distribution.items())),
+        "original_language_distribution": dict(language_distribution.most_common(20)),
+        "genre_distribution": dict(genre_distribution.most_common(20)),
+        "production_country_distribution": dict(country_distribution.most_common(20)),
         "validated_at": datetime.now(timezone.utc).isoformat(),
     }
 
