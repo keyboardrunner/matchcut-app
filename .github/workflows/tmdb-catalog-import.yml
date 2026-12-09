@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: Target total number of unique films to stage
+        description: Total films, evenly allocated across each release year
         required: true
         default: "100"
         type: string
@@ -85,6 +85,14 @@ jobs:
               "### Optional metadata fill rates",
           ]
           summary.extend(f"- {name}: {rate:.0%}" for name, rate in report.get("field_fill_rates", {}).items())
+          summary.extend(["", "### Release-year distribution"])
+          summary.extend(f"- {year}: {count}" for year, count in report.get("release_year_distribution", {}).items())
+          summary.extend(["", "### Original-language coverage"])
+          summary.extend(f"- {language}: {count}" for language, count in report.get("original_language_distribution", {}).items())
+          summary.extend(["", "### Genre coverage"])
+          summary.extend(f"- {genre}: {count}" for genre, count in report.get("genre_distribution", {}).items())
+          summary.extend(["", "### Production-country coverage"])
+          summary.extend(f"- {country}: {count}" for country, count in report.get("production_country_distribution", {}).items())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
               output.write("\n".join(summary) + "\n")
           PY
