@@ -3,7 +3,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from matchcut_data.tmdb_import import append_jsonl, load_seen, normalize_movie, save_seen
+from matchcut_data.tmdb_import import (
+    allocate_year_quotas,
+    append_jsonl,
+    load_seen,
+    load_year_counts,
+    normalize_movie,
+    save_seen,
+)
 
 
 class NormalizeMovieTests(unittest.TestCase):
@@ -61,6 +68,36 @@ class NormalizeMovieTests(unittest.TestCase):
             save_seen(path, {3, 1, 2})
             self.assertEqual(path.read_text(encoding="utf-8").splitlines(), ["1", "2", "3"])
             self.assertEqual(load_seen(path), {1, 2, 3})
+
+
+class StratifiedSamplingTests(unittest.TestCase):
+    def test_year_quotas_cover_every_year_evenly(self):
+        quotas = allocate_year_quotas(100, 2010, 2024)
+        self.assertEqual(sum(quotas.values()), 100)
+        self.assertEqual(set(quotas), set(range(2010, 2025)))
+        self.assertLessEqual(max(quotas.values()) - min(quotas.values()), 1)
+        self.assertEqual(quotas[2010], 7)
+        self.assertEqual(quotas[2024], 6)
+
+    def test_year_quotas_handle_small_samples(self):
+        self.assertEqual(allocate_year_quotas(3, 2020, 2024), {
+            2020: 1, 2021: 1, 2022: 1, 2023: 0, 2024: 0,
+        })
+
+    def test_invalid_year_range_is_rejected(self):
+        with self.assertRaises(ValueError):
+            allocate_year_quotas(100, 2024, 2010)
+
+    def test_load_year_counts_supports_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "movies.jsonl"
+            path.write_text(
+                json.dumps({"tmdb_id": 1, "release_year": 2010}) + "\\n"
+                + json.dumps({"tmdb_id": 2, "release_year": 2010}) + "\\n"
+                + json.dumps({"tmdb_id": 3, "release_year": 2011}) + "\\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(load_year_counts(path), {2010: 2, 2011: 1})
 
 
 if __name__ == "__main__":
