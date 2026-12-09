@@ -9,9 +9,11 @@
 3. Resolve identity by TMDB ID; never title alone.
 4. Enrich with movie details, credits, and keywords.
 5. Write JSONL staging files locally.
-6. Validate IDs, types, dates, runtime, and duplicates.
-7. Generate Movie DNA in a separate job.
-8. Publish approved records to PostgreSQL/Supabase in a later milestone.
+6. Validate JSONL syntax, required identity fields, types, dates, rating bounds, and duplicate TMDB IDs.
+7. Review the validation report and inspect the actual records.
+8. Explicitly promote a manually reviewed file into the local approved catalog.
+9. Generate Movie DNA in a separate job.
+10. Publish approved records to PostgreSQL/Supabase in a later milestone.
 
 ## Catalog strategy
 
@@ -28,38 +30,59 @@ Initial filters: include_adult=false, include_video=false, feature films only. K
 - Log request counts and failures, never credentials.
 - Do not aggressively parallelize.
 
-## Local staging
+## Local directories
 
-- data/raw/tmdb/discover.jsonl
-- data/raw/tmdb/details.jsonl
-- data/normalized/movies.jsonl
-- data/state/tmdb_seen_ids.txt
+- `data-pipeline/data/raw/tmdb/` — raw provider responses; local and Git-ignored.
+- `data-pipeline/data/normalized/movies.jsonl` — unreviewed normalized staging output.
+- `data-pipeline/data/state/` — importer checkpoint; local and Git-ignored.
+- `data-pipeline/data/validation/report.json` — machine-readable validation report.
+- `data/staging/` — downloaded staging files for local review.
+- `data/catalog/` — manually reviewed local catalog snapshots.
+- `data/samples/` — synthetic examples only.
 
-The data directory is ignored by Git. Raw response retention must follow TMDB terms. The initial importer does not write to production Supabase, collect reviews, or call an LLM.
+All generated/provider data remains out of Git. The initial importer does not write to production Supabase, collect reviews, or call an LLM.
 
 ## Commands
 
-From data-pipeline/:
+From `data-pipeline/`:
 
     python -m venv .venv
     source .venv/bin/activate
     pip install -e .
     export TMDB_API_READ_ACCESS_TOKEN="..."
 
-Small sample:
+Import a small sample:
 
     matchcut-tmdb-import --limit 100 --from-year 2010 --to-year 2024
 
-After inspecting sample quality and attribution:
+Validate the staging export:
 
-    matchcut-tmdb-import --limit 15000 --from-year 1900 --to-year 2026
+    matchcut-catalog-validate --input data/normalized/movies.jsonl --report data/validation/report.json
+
+After downloading the GitHub artifact, inspect both the JSONL records and validation report. Copy the reviewed JSONL file into `data/staging/`, then promote it explicitly:
+
+    matchcut-catalog-promote --input ../data/staging/movies.jsonl --confirm-reviewed
+
+Use `--overwrite` only when intentionally replacing an existing local approved catalog. Promotion writes `data/catalog/movies.jsonl` and `data/catalog/manifest.json`; it does not deploy or publish to Supabase.
+
+## GitHub Actions
+
+1. Add repository secret `TMDB_API_READ_ACCESS_TOKEN`.
+2. Open Actions → TMDB catalog staging import → Run workflow.
+3. Start with 100 films (2010–2024).
+4. The workflow imports, validates, and uploads the normalized JSONL plus a validation report as an artifact.
+5. A validation failure fails the run, but the artifact is still uploaded when available for debugging.
+6. Download and manually inspect the artifact before local promotion.
+
+Artifacts expire after 7 days. The workflow never commits catalog data or publishes to the production database.
 
 ## First milestone acceptance
 
 - 100-film sample imports successfully.
 - Duplicate TMDB IDs are absent.
-- Required metadata is normalized; missing values remain null.
+- Required metadata is normalized; missing optional values remain null.
 - TMDB rating preserves scale and vote count.
+- Validation report passes with zero hard errors.
 - Retry/checkpoint behavior works.
-- Re-run does not duplicate IDs.
+- Re-run does not duplicate IDs within a single local staging workspace.
 - No token or data dump is committed.
