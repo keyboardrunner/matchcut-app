@@ -1,0 +1,5 @@
+# Generated and provider-sourced data stays out of Git.
+*
+!.gitignore
+!README.md
+!.gitkeep
