@@ -92,9 +92,9 @@ class StratifiedSamplingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "movies.jsonl"
             path.write_text(
-                json.dumps({"tmdb_id": 1, "release_year": 2010}) + "\\n"
-                + json.dumps({"tmdb_id": 2, "release_year": 2010}) + "\\n"
-                + json.dumps({"tmdb_id": 3, "release_year": 2011}) + "\\n",
+                json.dumps({"tmdb_id": 1, "release_year": 2010}) + "\n"
+                + json.dumps({"tmdb_id": 2, "release_year": 2010}) + "\n"
+                + json.dumps({"tmdb_id": 3, "release_year": 2011}) + "\n",
                 encoding="utf-8",
             )
             self.assertEqual(load_year_counts(path), {2010: 2, 2011: 1})
