@@ -58,10 +58,46 @@ jobs:
             --to-year "${{ inputs.to_year }}" \
             --min-votes "${{ inputs.min_votes }}"
 
-      - name: Upload normalized staging catalog
+      - name: Validate normalized staging catalog
+        if: success()
+        run: |
+          matchcut-catalog-validate \
+            --input data-pipeline/data/normalized/movies.jsonl \
+            --report data-pipeline/data/validation/report.json
+
+      - name: Add validation summary
+        if: always()
+        run: |
+          if [ -f data-pipeline/data/validation/report.json ]; then
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("data-pipeline/data/validation/report.json").read_text())
+          summary = [
+              "## TMDB staging validation",
+              f"- Status: **{report['status']}**",
+              f"- Records: {report['record_count']}",
+              f"- Valid records: {report['valid_record_count']}",
+              f"- Unique TMDB IDs: {report.get('unique_tmdb_id_count', 0)}",
+              f"- Errors: {report['error_count']}",
+              "",
+              "### Optional metadata fill rates",
+          ]
+          summary.extend(f"- {name}: {rate:.0%}" for name, rate in report.get("field_fill_rates", {}).items())
+          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write("\\n".join(summary) + "\\n")
+          PY
+          else
+            echo "Validation report was not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload staging data and validation report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: matchcut-tmdb-catalog-${{ github.run_id }}
-          path: data-pipeline/data/normalized/movies.jsonl
-          if-no-files-found: error
+          path: |
+            data-pipeline/data/normalized/movies.jsonl
+            data-pipeline/data/validation/report.json
+          if-no-files-found: warn
           retention-days: 7
