@@ -71,6 +71,7 @@ jobs:
           if [ -f data-pipeline/data/validation/report.json ]; then
             python - <<'PY'
           import json
+          import os
           from pathlib import Path
           report = json.loads(Path("data-pipeline/data/validation/report.json").read_text())
           summary = [
@@ -84,8 +85,8 @@ jobs:
               "### Optional metadata fill rates",
           ]
           summary.extend(f"- {name}: {rate:.0%}" for name, rate in report.get("field_fill_rates", {}).items())
-          with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as output:
-              output.write("\\n".join(summary) + "\\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
+              output.write("\n".join(summary) + "\n")
           PY
           else
             echo "Validation report was not generated." >> "$GITHUB_STEP_SUMMARY"
