@@ -89,11 +89,11 @@ jobs:
           # Compare IMDb-ID and TMDb-ID lookups to isolate provider-specific vs account-wide access.
           get_json(
               "mdblist_fight_club_imdb",
-              f"https://api.mdblist.com/get/imdb/movie/tt0137523/?apikey={key}"
+              f"https://api.mdblist.com/imdb/movie/tt0137523/?apikey={key}"
           )
           get_json(
               "mdblist_fight_club_tmdb",
-              f"https://api.mdblist.com/get/tmdb/movie/550/?apikey={key}"
+              f"https://api.mdblist.com/tmdb/movie/550/?apikey={key}"
           )
 
           kp_headers = {"X-API-KEY": os.environ["KINOPOISK_API_TOKEN"]}
