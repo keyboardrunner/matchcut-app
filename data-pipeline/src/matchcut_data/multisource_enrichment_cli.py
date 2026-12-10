@@ -33,7 +33,7 @@ def _read_catalog(path: Path) -> list[dict[str, Any]]:
 def _write_ordered_catalog(source: Path, destination: Path, mapping_path: Path) -> int:
     rows = _read_catalog(source)
     mapped_ids = set(load_verified_kinopoisk_mapping(mapping_path))
-    rows.sort(key=lambda row: (0 if row.get("tmdb_id") in mapped_ids else 1, row.get("tmdb_id", 0)))
+    # Python sorting is stable: mapped films move to the front while the original\n    # TMDB sample order is preserved for every other film.\n    rows.sort(key=lambda row: 0 if row.get("tmdb_id") in mapped_ids else 1)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("w", encoding="utf-8") as output:
         for row in rows:
