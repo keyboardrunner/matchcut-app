@@ -8,6 +8,8 @@ Matchcut — веб-приложение для совместного выбо�
 
 ## Документация
 
+- [Дорожная карта проекта и статусы этапов (русский)](docs/ROADMAP.md)
+
 - [Product Brief](docs/PRODUCT_BRIEF.md)
 - [PRD](docs/PRD.md)
 - [IA](docs/IA.md)
