@@ -212,6 +212,7 @@ def main() -> int:
             checkpoint_path=args.checkpoint,
             ledger_path=args.ledger,
             limit=args.limit,
+            per_run_limit=args.limit,
         )
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
