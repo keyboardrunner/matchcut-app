@@ -32,7 +32,8 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Реализовать первый policy-gated слой MDBList/Kinopoisk adapters — изолированные API-клиенты, нормализация рейтингов с upstream attribution, fail-closed policy и unit-тесты; без записи данных. См. `docs/MULTISOURCE_ADAPTERS.md`.
 - [x] Реализовать resumable policy-gated enrichment runner — атомарный checkpoint, возобновление, retry только упавшего провайдера, ручной verified ID-crosswalk для Kinopoisk. См. `docs/MULTISOURCE_ENRICHMENT.md`.
 - [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner.
-- [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; workflow требует явных подтверждений MDBList ratings, Kinopoisk metadata и Kinopoisk ratings. **Multi-source pilot ещё не запускался.**
+- [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; multi-source pilot ещё не запускался.
+- [x] Реализовать отдельный MDBList-only runner и workflow на 1 000 фильмов — PR #28 влит; первый запуск 48566570622 выявил лишний CLI-аргумент, поэтому до исправления ни одного запроса к MDBList не было.
 - [ ] Получить Kinopoisk search candidates для 1 000 фильмов — exporter работает; запуски 48560206907 и 48561993036 обработали первые 199 из 1 000 фильмов, накоплено 1 761 строка кандидатов. Продолжить с checkpoint и quota ledger.
 - [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
@@ -329,10 +330,10 @@ Recommendation Engine подбирает фильмы для конкретно�
 
 | Задача | Статус | Комментарий |
 |---|---|---|
-| Реализовать отдельный MDBList-only runner | **В процессе** | PR добавляет resumable runner с lookup по точному TMDB ID; Kinopoisk не вызывается |
+| Реализовать отдельный MDBList-only runner | **Сделано** | PR #28: resumable runner с lookup по точному TMDB ID; Kinopoisk не вызывается |
 | Сохранять рейтинги с upstream attribution | **В процессе** | IMDb, Metacritic и другие источники остаются отдельными наблюдениями; без общего усреднённого рейтинга |
-| Добавить checkpoint, quota ledger и resume workflow | **В процессе** | Пакеты по 100 фильмов, внутренний лимит 900 попыток/UTC-день, максимум 100 попыток за запуск |
-| Выполнить enrichment всех 1 000 фильмов | **Не в работе** | После merge; исходный TMDB catalog run 48523488314 |
+| Добавить checkpoint, quota ledger и resume workflow | **Сделано** | Пакеты по 100 фильмов, внутренний лимит 900 попыток/UTC-день, максимум 100 попыток за запуск; исправляется несовпадение аргументов workflow и CLI |
+| Выполнить enrichment всех 1 000 фильмов | **Не в работе** | После исправления workflow и успешного первого пакета; исходный TMDB catalog run 48523488314 |
 | Проверить заполненность, ошибки и распределение источников рейтингов | **Не в работе** | По итоговому staging artifact; production и Supabase не затрагиваются |
 
 **Граница этапа:** workflow запрашивает MDBList только по точным TMDB ID. Сохраняются нормализованные рейтинговые наблюдения с исходным провайдером, шкалой, числом голосов, URL источника (если вернулся) и временем получения. Kinopoisk, тексты/авторы/агрегаты отзывов, LLM-обработка, production-запись и redistribution исключены. Для продолжения используется тот же TMDB catalog run ID и ID предыдущего MDBList workflow run.
