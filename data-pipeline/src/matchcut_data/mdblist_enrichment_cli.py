@@ -16,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--limit", type=int, choices=(50, 100, 200, 300, 400), default=100)
+    parser.add_argument("--limit", type=int, choices=(10, 50, 100, 200, 300, 400), default=100)
     return parser
 
 
