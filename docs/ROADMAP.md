@@ -334,6 +334,9 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Сохранять рейтинги с upstream attribution | **В процессе** | IMDb, Metacritic и другие источники остаются отдельными наблюдениями; без общего усреднённого рейтинга |
 | Добавить checkpoint, quota ledger и resume workflow | **Сделано** | Пакеты по 100 фильмов, внутренний лимит 900 попыток/UTC-день, максимум 100 попыток за запуск; исправляется несовпадение аргументов workflow и CLI |
 | Выполнить enrichment всех 1 000 фильмов | **Не в работе** | После исправления workflow и успешного первого пакета; исходный TMDB catalog run 48523488314 |
-| Проверить заполненность, ошибки и распределение источников рейтингов | **Не в работе** | По итоговому staging artifact; production и Supabase не затрагиваются |
+| Проверить заполненность, ошибки и распределение источников рейтингов | **В процессе** | Первый пакет: 100/100 фильмов получили rating observations, 0 пустых ответов и 0 ошибок; зафиксировано 10 upstream provider labels. Полный аудит — после завершения 1 000 фильмов |
 
 **Граница этапа:** workflow запрашивает MDBList только по точным TMDB ID. Сохраняются нормализованные рейтинговые наблюдения с исходным провайдером, шкалой, числом голосов, URL источника (если вернулся) и временем получения. Kinopoisk, тексты/авторы/агрегаты отзывов, LLM-обработка, production-запись и redistribution исключены. Для продолжения используется тот же TMDB catalog run ID и ID предыдущего MDBList workflow run.
+
+
+**Первый MDBList пакет (run 48571491869, 10.12.2026):** обработано 100 из 1 000 фильмов по точному TMDB ID; 100 completed, 0 failed, 0 quota-deferred. В checkpoint у каждого из 100 фильмов есть рейтинговые наблюдения (всего 4–9 записей на фильм). Встреченные upstream labels: IMDb, Metacritic, Metacritic User, Trakt, Rotten Tomatoes, Rotten Tomatoes Popcornmeter, TMDB, Letterboxd, RogerEbert и MyAnimeList. Это staging artifact, не production/Supabase. Артефакт: `matchcut-mdblist-enrichment-48571491869`; для продолжения передать его run ID в `resume_run_id`.
