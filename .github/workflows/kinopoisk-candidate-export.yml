@@ -18,8 +18,11 @@ on:
         default: "100"
         type: choice
         options:
+          - "10"
           - "50"
           - "100"
+          - "200"
+          - "300"
       confirm_candidate_export:
         description: Confirm API use and temporary staging of minimal Kinopoisk IDs, titles and years for matching
         required: true
