@@ -9,11 +9,12 @@ on:
         default: "48523488314"
         type: string
       limit:
-        description: Number of films to enrich in this run
+        description: Number of films to enrich in this run (use 1 for a diagnostic pilot)
         required: true
         default: "50"
         type: choice
         options:
+          - "1"
           - "50"
           - "100"
       confirm_mdblist_ratings_storage:
