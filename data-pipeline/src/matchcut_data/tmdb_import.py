@@ -242,9 +242,48 @@ def load_year_counts(path: Path) -> dict[int, int]:
     return counts
 
 
+def parse_movie_ids(value: str | None) -> list[int] | None:
+    """Parse an optional comma-separated list of exact TMDB movie IDs."""
+    if value is None or not value.strip():
+        return None
+    parts = [part.strip() for part in value.split(",")]
+    if any(not part.isdigit() or int(part) <= 0 for part in parts):
+        raise argparse.ArgumentTypeError("Movie IDs must be positive integers separated by commas.")
+    return list(dict.fromkeys(int(part) for part in parts))
+
+
+def import_movies_by_ids(
+    movie_ids: list[int], *, token: str, raw_details_path: Path,
+    normalized_path: Path, state_path: Path, language: str = "en-US",
+    delay: float = 0.0, fetcher: Any = None,
+) -> dict[str, int]:
+    """Import exact movie IDs without relying on discovery sampling."""
+    seen = load_seen(state_path)
+    request = fetcher or request_json
+    imported = 0
+    skipped = 0
+    for movie_id in movie_ids:
+        if movie_id in seen:
+            skipped += 1
+            continue
+        details = request(f"/movie/{movie_id}", {"language": language, "append_to_response": "credits,keywords"}, token)
+        if details.get("id") != movie_id:
+            raise TMDBError(f"TMDB returned an unexpected ID for requested movie {movie_id}.")
+        movie = normalize_movie({}, details)
+        append_jsonl(raw_details_path, {"tmdb_id": movie_id, "fetched_at": utc_now(), "response": details})
+        append_jsonl(normalized_path, movie)
+        seen.add(movie_id)
+        save_seen(state_path, seen)
+        imported += 1
+        if delay > 0:
+            time.sleep(delay)
+    return {"imported": imported, "skipped": skipped, "total_seen": len(seen)}
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Stage a bounded TMDB feature-film catalog sample as JSONL.")
     parser.add_argument("--limit", type=int, default=100, help="Target total unique films in local checkpoint, not additional films for this run.")
+    parser.add_argument("--movie-ids", type=parse_movie_ids, default=None, help="Optional comma-separated exact TMDB movie IDs; bypasses discovery sampling.")
     parser.add_argument("--from-year", type=int, default=2000)
     parser.add_argument("--to-year", type=int, default=datetime.now(timezone.utc).year)
     parser.add_argument("--language", default="en-US")
@@ -286,6 +325,19 @@ def main() -> int:
     )
     attempted_this_run: set[int] = set()
     try:
+        if args.movie_ids:
+            result = import_movies_by_ids(
+                args.movie_ids, token=token, raw_details_path=raw_details,
+                normalized_path=normalized_file, state_path=state_file,
+                language=args.language, delay=args.delay,
+            )
+            print(
+                f"Finished exact-ID import. New films staged: {result['imported']}; "
+                f"already seen: {result['skipped']}; total seen IDs: {result['total_seen']}."
+            )
+            print(f"Normalized output: {normalized_file}")
+            return 0
+
         for year_index, (year, year_quota) in enumerate(year_quotas.items()):
             if imported >= remaining_target:
                 break
