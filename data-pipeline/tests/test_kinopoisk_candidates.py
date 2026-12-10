@@ -51,26 +51,25 @@ class KinopoiskCandidateExportTests(unittest.TestCase):
     def test_quota_exhaustion_is_checkpointed_and_resumable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            ledger_path = root / "ledger.json"
+            ledger_path.write_text(json.dumps({
+                "schema_version": 1,
+                "utc_date": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat(),
+                "providers": {"kinopoisk_candidate_search": {"attempts": 1, "last_attempt_at": None}}
+            }))
             def should_not_run(keyword):
                 raise AssertionError("request must be blocked by quota")
             report = export_candidates(
-                [{"tmdb_id": 1, "original_title": "Film"}],
-                token="test", checkpoint_path=root / "checkpoint.json",
-                ledger_path=root / "ledger.json", limit=1, daily_limit=1,
-                per_run_limit=1, min_interval_seconds=0, fetcher=should_not_run
-            )
-            # Seed a consumed quota ledger using the same schema as QuotaAwareFetcher.
-            ledger = json.loads((root / "ledger.json").read_text())
-            ledger["providers"]["kinopoisk_candidate_search"]["attempts"] = 1
-            (root / "ledger.json").write_text(json.dumps(ledger))
-            report = export_candidates(
                 [{"tmdb_id": 2, "original_title": "Next Film"}],
                 token="test", checkpoint_path=root / "checkpoint.json",
-                ledger_path=root / "ledger.json", limit=1, daily_limit=1,
+                ledger_path=ledger_path, limit=1, daily_limit=1,
                 per_run_limit=1, min_interval_seconds=0, fetcher=should_not_run
             )
             self.assertEqual(report["status"], "quota_deferred")
-            self.assertEqual(report["completed_tmdb_count"], 1)
+            self.assertEqual(report["completed_tmdb_count"], 0)
+            self.assertEqual(report["remaining_catalog_count"], 1)
+            checkpoint = json.loads((root / "checkpoint.json").read_text())
+            self.assertEqual(checkpoint["completed_tmdb_ids"], [])
 
 
 if __name__ == "__main__":
