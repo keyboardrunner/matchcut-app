@@ -32,10 +32,7 @@ fail-safe accounting. If the ledger is corrupt or unreadable, calls fail closed.
 
 ## Integration
 
-Construct one `QuotaAwareFetcher` per provider, sharing a ledger path but
-using distinct provider keys, then pass them as `mdblist_fetcher` and
-`kinopoisk_fetcher` to `run_resumable_enrichment`. Recreate wrappers for a
-new process invocation; the durable daily budget survives process restarts.
+Use the integrated `run_quota_aware_enrichment(..., ledger_path, ...)` entry point in `matchcut_data.multisource_enrichment`. It constructs one `QuotaAwareFetcher` per provider, shares the ledger path with distinct provider keys, and passes both guards to the resumable runner. Recreate wrappers for a new process invocation; the durable daily budget survives process restarts. Quota exhaustion is checkpointed as `quota_deferred` and becomes eligible for retry after the UTC date changes.
 
 This module does not enable provider policies, establish legal rights, launch
 workflows, run live calls, or write production data. Live staging remains
