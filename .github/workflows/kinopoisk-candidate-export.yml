@@ -113,7 +113,6 @@ jobs:
             --catalog data-pipeline/data/kinopoisk-candidates/movies.jsonl \
             --checkpoint data-pipeline/data/kinopoisk-candidates/checkpoint.json \
             --ledger data-pipeline/data/kinopoisk-candidates/quota-ledger.json \
-            --candidates-output data-pipeline/data/kinopoisk-candidates/candidates.jsonl \
             --report data-pipeline/data/kinopoisk-candidates/report.json \
             --limit "$LIMIT" \
             --confirm-candidate-export
