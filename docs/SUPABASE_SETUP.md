@@ -20,7 +20,8 @@ Do not paste any of these values into issues, pull requests, commits, chat messa
 2. Open **Actions → Supabase database migrations → Run workflow**.
 3. Keep mode set to **dry-run** and run it. Review the workflow output; it should identify the pending migration(s) without changing the database.
 4. If the preview is expected and the target project is the new, empty Matchcut project, run the workflow again with mode **apply**.
-5. Verify the migration run succeeds, then check the Supabase SQL Editor or Table Editor for the catalog tables.
+5. Verify the migration run succeeds.
+6. Run the same workflow with mode **verify**. This read-only check dumps the remote `public` schema and fails unless all seven catalog tables exist and have RLS enabled.
 
 The workflow explicitly passes `--remote` to database commands so the Supabase CLI targets the linked hosted project rather than a local database. The database password is passed to `db push`, where the CLI uses it for the remote connection.
 
@@ -31,7 +32,7 @@ The current migration creates the canonical movie catalog, external IDs, provide
 ## Security notes
 
 - The workflow uses the Supabase CLI and the repository's checked-in `supabase/migrations/` files. It does not expose database credentials to the application.
-- The workflow does not seed/import movie records and does not deploy Edge Functions.
+- The workflow does not seed/import movie records and does not deploy Edge Functions. Its **verify** mode performs a read-only schema dump; it does not alter database objects or data.
 - Keep database credentials and Supabase personal access tokens in GitHub Actions secrets only.
 - The Supabase `service_role` key bypasses RLS. It must never be shipped to a browser, mobile app, Telegram Mini App, or public repository.
 - RLS being enabled without policies means ordinary API roles cannot read or write these tables. That is intentional until explicit server-side and user-scoped access policies are designed.
