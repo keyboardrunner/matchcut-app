@@ -25,7 +25,7 @@ on:
       min_votes:
         description: Minimum TMDB vote count (0 disables this filter)
         required: true
-        default: "10"
+        default: "5"
         type: string
 
 permissions:
@@ -120,7 +120,7 @@ jobs:
           fi
 
       - name: Upload staging data and validation report
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: matchcut-tmdb-catalog-${{ github.run_id }}
