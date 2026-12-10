@@ -22,6 +22,8 @@ Do not paste any of these values into issues, pull requests, commits, chat messa
 4. If the preview is expected and the target project is the new, empty Matchcut project, run the workflow again with mode **apply**.
 5. Verify the migration run succeeds, then check the Supabase SQL Editor or Table Editor for the catalog tables.
 
+The workflow explicitly passes `--remote` to database commands so the Supabase CLI targets the linked hosted project rather than a local database. The database password is passed to `db push`, where the CLI uses it for the remote connection.
+
 The current migration creates the canonical movie catalog, external IDs, provider ratings, source evidence, Movie DNA, DNA versions, and import-job tables. It enables Row Level Security (RLS) on these tables and intentionally creates no client-facing policies. Do not disable RLS or add broad `anon` access to make the tables appear in the client.
 
 ## Security notes
@@ -37,4 +39,5 @@ The current migration creates the canonical movie catalog, external IDs, provide
 
 - If linking fails, check the project reference ID and that the access token belongs to an account with access to the project.
 - If the CLI reports a database password/authentication error, update the GitHub secret with the database password from project setup. Do not share it in chat.
+- If a database command reports that it is targeting the local stack, confirm the workflow command includes `--remote`.
 - If the dry-run reports migration-history divergence or unexpected remote changes, stop and inspect the remote migration history before choosing **apply**.
