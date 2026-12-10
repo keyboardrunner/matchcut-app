@@ -21,6 +21,7 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
     genre_distribution: Counter[str] = Counter()
     language_distribution: Counter[str] = Counter()
     country_distribution: Counter[str] = Counter()
+    us_involved_records = 0
     optional_fields = (
         "original_title", "release_date", "runtime_minutes", "original_language",
         "production_countries", "genres", "synopsis", "keywords", "directors",
@@ -81,11 +82,17 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
                         genre_distribution[genre["name"]] += 1
             countries_value = movie.get("production_countries")
             if isinstance(countries_value, list):
+                has_us_production = False
                 for country in countries_value:
                     if isinstance(country, dict):
                         country_name = country.get("name") or country.get("iso_3166_1")
+                        country_code = country.get("iso_3166_1")
                         if isinstance(country_name, str) and country_name:
                             country_distribution[country_name] += 1
+                        if country_code == "US" or country_name == "United States":
+                            has_us_production = True
+                if has_us_production:
+                    us_involved_records += 1
 
             release_date = movie.get("release_date")
             if release_date is not None:
@@ -156,6 +163,13 @@ def validate_catalog(input_path: Path) -> dict[str, Any]:
         "original_language_distribution": dict(language_distribution.most_common(20)),
         "genre_distribution": dict(genre_distribution.most_common(20)),
         "production_country_distribution": dict(country_distribution.most_common(20)),
+        "diversity_metrics": {
+            "unique_original_language_count": len(language_distribution),
+            "unique_genre_count": len(genre_distribution),
+            "unique_production_country_count": len(country_distribution),
+            "top_original_language_share": round(max(language_distribution.values()) / rows, 4) if rows and language_distribution else 0,
+            "us_involved_production_share": round(us_involved_records / rows, 4) if rows else 0,
+        },
         "validated_at": datetime.now(timezone.utc).isoformat(),
     }
 
