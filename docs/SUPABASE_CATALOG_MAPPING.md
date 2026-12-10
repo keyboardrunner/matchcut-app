@@ -70,14 +70,20 @@ The project owner has confirmed that Matchcut has the necessary rights to perman
 
 Keep provider attribution and source timestamps. Do not silently substitute one provider's rating for another. Do not place API keys or raw credentials in Git, artifacts, logs, or client code.
 
-## 6. Rollout
+## 6. Production pilot status and read-only audit
 
-1. Apply the schema extension migration.
-2. Run the new workflow in dry-run mode against the reviewed 100-film catalog artifact.
-3. Inspect the validation/import report and confirm the source artifact.
-4. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as repository secrets before production apply.
-5. Explicitly run apply for the 100-film pilot.
-6. Reconcile database counts, external IDs, rating snapshots, and representative movie records.
-7. Test a repeat import for idempotency before increasing the catalog size.
+The schema extension has been applied to the linked Supabase project. The 100-record production import completed successfully in GitHub Actions run [48647039913](https://github.com/keyboardrunner/matchcut-app/actions/runs/48647039913). The importer reported 100 processed records in one batch. This confirms successful importer execution, but does not by itself independently verify the resulting table contents.
 
-The schema verification run did not write catalog data. Production import is a separate, manually dispatched operation.
+A dedicated `matchcut-supabase-audit` command and manual workflow (`Supabase catalog audit`) perform GET-only checks against `movies`, `movie_external_ids`, `movie_ratings`, `movie_import_jobs`, and `movie_dna`. The audit reports table counts, missing identities, duplicate provider mappings, orphan references, and missing/mismatched TMDB external-ID crosswalks. It never writes to the database and uses the service-role secret only inside GitHub Actions.
+
+Next: run the audit against the 100-film pilot; investigate any integrity issues; verify idempotency with a controlled repeat import; then import the existing reviewed 1,000-film staging artifact and run the audit again.
+
+## 7. Next operational steps
+
+1. Run **Actions → Supabase catalog audit → Run workflow** on `main` and inspect the JSON report artifact. The workflow is read-only and uses the existing `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` repository secrets.
+2. Resolve any reported identity, duplicate, or referential-integrity issues.
+3. Verify idempotency by repeating the reviewed 100-record import and comparing before/after counts and job records.
+4. Import the reviewed 1,000-record TMDB staging artifact with the existing manual production confirmations.
+5. Run the read-only audit again and retain its report as the production catalog baseline.
+
+The catalog importer and audit are separate manual workflows. The audit never performs production writes.
