@@ -84,7 +84,6 @@ def build_candidate_crosswalk(
 
     output: list[dict[str, Any]] = []
     rejected = Counter()
-    seen_provider_ids: set[int] = set()
     for candidate in provider_candidates:
         kp_id = _positive_id(candidate.get("kinopoisk_id"))
         if kp_id is None:
@@ -129,7 +128,6 @@ def build_candidate_crosswalk(
             "review_status": "needs_manual_verification",
             "verified": False,
         })
-        seen_provider_ids.add(kp_id)
 
     # A provider ID or TMDB ID appearing in multiple candidate pairs is a conflict.
     tmdb_counts = Counter(row["tmdb_id"] for row in output)
@@ -161,7 +159,7 @@ def build_cross_source_coverage_audit(
         row["tmdb_id"] for row in candidates
         if isinstance(row, dict) and _positive_id(row.get("tmdb_id")) is not None
     }
-    verified: dict[int, int] = {}
+    verified_pairs: list[tuple[int, int]] = []
     invalid_verified_rows = 0
     for row in verified_mapping_rows:
         if row.get("verified") is not True:
@@ -172,7 +170,19 @@ def build_cross_source_coverage_audit(
             invalid_verified_rows += 1
             continue
         if tmdb_id in catalog_ids:
-            verified[tmdb_id] = kp_id
+            verified_pairs.append((tmdb_id, kp_id))
+
+    verified_tmdb_counts = Counter(tmdb_id for tmdb_id, _ in verified_pairs)
+    verified_kp_counts = Counter(kp_id for _, kp_id in verified_pairs)
+    conflicting_verified_pairs = sum(
+        1 for tmdb_id, kp_id in verified_pairs
+        if verified_tmdb_counts[tmdb_id] > 1 or verified_kp_counts[kp_id] > 1
+    )
+    verified = {
+        tmdb_id: kp_id
+        for tmdb_id, kp_id in verified_pairs
+        if verified_tmdb_counts[tmdb_id] == 1 and verified_kp_counts[kp_id] == 1
+    }
 
     candidate_statuses = Counter(
         row.get("review_status", "unknown")
@@ -187,7 +197,7 @@ def build_cross_source_coverage_audit(
         "unmapped_catalog_count": len(catalog_ids - verified_ids),
         "candidate_only_count": len((candidate_ids & catalog_ids) - verified_ids),
         "candidate_review_status_counts": dict(sorted(candidate_statuses.items())),
-        "invalid_verified_mapping_rows": invalid_verified_rows,
+        "invalid_verified_mapping_rows": invalid_verified_rows,\n        "conflicting_verified_mapping_rows": conflicting_verified_pairs,
         "kinopoisk_calls_eligible": len(verified_ids),
         "policy": {
             "candidate_matches_are_not_verified": True,
