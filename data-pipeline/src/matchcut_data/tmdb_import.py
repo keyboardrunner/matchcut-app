@@ -168,7 +168,7 @@ def build_year_sampling_plan(year: int, quota: int, year_index: int) -> list[tup
     if quota <= 0:
         return []
     popularity_quota = max(1, (quota * 2) // 5)
-    vote_quota = max(1, quota // 5)
+    vote_quota = 1 if quota >= 2 else 0
     diversity_slots = max(0, quota - popularity_quota - vote_quota)
     allocations = {
         "language": diversity_slots // 3,
