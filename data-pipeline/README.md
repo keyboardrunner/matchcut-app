@@ -61,3 +61,17 @@ The pipeline data directory is ignored by Git. Never commit tokens, raw provider
 5. Inspect both before any local promotion.
 
 Artifacts expire after 7 days. The workflow does not commit catalog data, deploy the database, or call an LLM. See `docs/DATA_SOURCES.md` for TMDB attribution and terms.
+
+## Multi-source staging enrichment pilot
+
+The bounded MDBList/Kinopoisk pilot is launched from GitHub Actions → **Multi-source staging enrichment**. It downloads a reviewed TMDB catalog artifact from a prior successful run, prioritizes films with manually verified TMDB↔Kinopoisk mappings, and writes only a checkpoint, quota ledger, and report to a short-lived Actions artifact.
+
+Required repository secrets:
+- `MDBLIST_API_KEY`
+- `KINOPOISK_API_TOKEN`
+
+The workflow requires separate explicit confirmations for the exact persistent field groups used by this runner: MDBList ratings, Kinopoisk metadata, and Kinopoisk ratings. These are operator confirmations, not legal advice or a substitute for retaining the written approvals.
+
+The initial checked-in crosswalk contains only the Fight Club pair (TMDB 550 ↔ Kinopoisk 361), cross-checked through IMDb ID `tt0137523`. Because the baseline 1,000-film catalog covers 2010–2024 and does not contain this 1999 film, the workflow appends a minimal, explicit Fight Club fixture to the input (without modifying the source artifact). This guarantees one verified Kinopoisk request in the first pilot. All other Kinopoisk IDs are ignored unless separately added with `verified: true` after manual cross-check.
+
+The workflow is limited to 50 or 100 films per invocation. It uses conservative daily ceilings, a durable UTC quota ledger, bounded retries, and resumable checkpoints. It excludes review text, review authors, review aggregates, LLM processing, redistribution, and all production database writes. Artifacts expire after 7 days. See `docs/MULTISOURCE_ENRICHMENT.md` and `docs/QUOTA_AWARE_ENRICHMENT.md`.

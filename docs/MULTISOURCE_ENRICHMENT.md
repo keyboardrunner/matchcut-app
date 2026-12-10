@@ -32,3 +32,28 @@ Quota exhaustion is not treated as a provider failure: that provider step is mar
 ## Deliberate boundary
 
 This is staging-only local output. No workflow, scheduled job, production write, catalog promotion, or Movie DNA generation is added. A 50–100 film live experiment remains blocked until rights review and quota scheduling are complete.
+
+
+## Bounded live staging workflow
+
+The manual GitHub Actions workflow `.github/workflows/multisource-staging-enrichment.yml`
+downloads a reviewed TMDB catalog artifact from a prior successful import and
+runs the CLI `matchcut-enrich-multisource` for 50 or 100 films. It requires the
+repository secrets `MDBLIST_API_KEY` and `KINOPOISK_API_TOKEN`, plus three
+separate workflow confirmations for MDBList ratings, Kinopoisk metadata, and
+Kinopoisk ratings. The confirmations must only be selected when the written
+approval actually covers the corresponding persistent field group.
+
+The pilot prioritizes films with a verified mapping. The initial committed
+crosswalk contains TMDB 550 ↔ Kinopoisk 361, cross-checked through IMDb ID
+`tt0137523`. Since the baseline catalog covers 2010–2024 and does not contain
+this 1999 title, the workflow appends a minimal Fight Club fixture to the
+working input (not to the original TMDB artifact), guaranteeing one verified
+Kinopoisk request in the first pilot. All other Kinopoisk IDs remain unmapped
+until individually verified.
+
+The workflow uploads only the checkpoint, quota ledger, and report as a
+7-day staging artifact. It does not write to Supabase or production. The
+workflow excludes review text, review authors, review aggregates, LLM
+processing, and redistribution. The report separates provider statuses,
+failures, quota deferrals, and the explicit field scope.

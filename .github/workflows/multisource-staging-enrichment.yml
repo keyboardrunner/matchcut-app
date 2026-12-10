@@ -1,0 +1,180 @@
+name: Multi-source staging enrichment
+
+on:
+  workflow_dispatch:
+    inputs:
+      catalog_run_id:
+        description: Successful TMDB catalog import run ID (default is the verified 1,000-film sample)
+        required: true
+        default: "48523488314"
+        type: string
+      limit:
+        description: Number of films to enrich in this run
+        required: true
+        default: "50"
+        type: choice
+        options:
+          - "50"
+          - "100"
+      confirm_mdblist_ratings_storage:
+        description: Confirm written permission to store MDBList-provided rating observations
+        required: true
+        default: false
+        type: boolean
+      confirm_kinopoisk_metadata_storage:
+        description: Confirm written permission to store Kinopoisk metadata fields used by this pipeline
+        required: true
+        default: false
+        type: boolean
+      confirm_kinopoisk_ratings_storage:
+        description: Confirm written permission to store Kinopoisk-provided rating observations
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  enrich-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate rights confirmations and source run ID
+        env:
+          SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
+          MDBLIST_RIGHTS: ${{ inputs.confirm_mdblist_ratings_storage }}
+          KP_METADATA_RIGHTS: ${{ inputs.confirm_kinopoisk_metadata_storage }}
+          KP_RATINGS_RIGHTS: ${{ inputs.confirm_kinopoisk_ratings_storage }}
+        run: |
+          if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "catalog_run_id must be numeric."
+            exit 1
+          fi
+          if [ "$MDBLIST_RIGHTS" != "true" ] || [ "$KP_METADATA_RIGHTS" != "true" ] || [ "$KP_RATINGS_RIGHTS" != "true" ]; then
+            echo "All three field-group rights confirmations are required."
+            exit 1
+          fi
+
+      - name: Download reviewed TMDB staging artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
+        run: |
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID" --dir source-catalog
+          SOURCE_FILE="$(find source-catalog -type f -path '*/normalized/movies.jsonl' -print -quit)"
+          if [ -z "$SOURCE_FILE" ]; then
+            SOURCE_FILE="$(find source-catalog -type f -name movies.jsonl -print -quit)"
+          fi
+          if [ -z "$SOURCE_FILE" ]; then
+            echo "movies.jsonl was not found in the selected artifact."
+            exit 1
+          fi
+          mkdir -p data-pipeline/data/input
+          cp "$SOURCE_FILE" data-pipeline/data/input/movies.jsonl
+          # The verified 1999 crosswalk target is outside the 2010–2024 baseline sample.
+          # Add it explicitly so the first pilot exercises both providers.
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          catalog = Path("data-pipeline/data/input/movies.jsonl")
+          fixture = Path("data-pipeline/samples/fight-club-pilot.jsonl")
+          existing = {
+              json.loads(line)["tmdb_id"]
+              for line in catalog.read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          }
+          additions = []
+          for line in fixture.read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              row = json.loads(line)
+              if row["tmdb_id"] not in existing:
+                  additions.append(line)
+                  existing.add(row["tmdb_id"])
+          if additions:
+              with catalog.open("a", encoding="utf-8") as output:
+                  output.write("\\n".join(additions) + "\\n")
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline
+        working-directory: data-pipeline
+        run: python -m pip install -e .
+
+      - name: Run bounded staging enrichment
+        env:
+          MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+          KINOPOISK_API_TOKEN: ${{ secrets.KINOPOISK_API_TOKEN }}
+          LIMIT: ${{ inputs.limit }}
+          CONFIRM_MDBLIST: ${{ inputs.confirm_mdblist_ratings_storage }}
+          CONFIRM_KP_METADATA: ${{ inputs.confirm_kinopoisk_metadata_storage }}
+          CONFIRM_KP_RATINGS: ${{ inputs.confirm_kinopoisk_ratings_storage }}
+        run: |
+          if [ -z "$MDBLIST_API_KEY" ] || [ -z "$KINOPOISK_API_TOKEN" ]; then
+            echo "MDBLIST_API_KEY or KINOPOISK_API_TOKEN repository secret is missing."
+            exit 1
+          fi
+          args=(
+            --catalog data-pipeline/data/input/movies.jsonl
+            --mapping data-pipeline/data/mappings/tmdb_kinopoisk_verified.jsonl
+            --output data-pipeline/data/enrichment/checkpoint.json
+            --ledger data-pipeline/data/enrichment/quota-ledger.json
+            --report data-pipeline/data/enrichment/report.json
+            --limit "$LIMIT"
+          )
+          if [ "$CONFIRM_MDBLIST" = "true" ]; then args+=(--confirm-mdblist-ratings-storage); fi
+          if [ "$CONFIRM_KP_METADATA" = "true" ]; then args+=(--confirm-kinopoisk-metadata-storage); fi
+          if [ "$CONFIRM_KP_RATINGS" = "true" ]; then args+=(--confirm-kinopoisk-ratings-storage); fi
+          matchcut-enrich-multisource "${args[@]}"
+
+      - name: Add enrichment summary
+        if: always()
+        run: |
+          if [ -f data-pipeline/data/enrichment/report.json ]; then
+            python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path("data-pipeline/data/enrichment/report.json").read_text())
+          lines = [
+              "## Multi-source staging enrichment",
+              f"- Status: **{report['status']}**",
+              f"- Requested limit: {report['requested_limit']}",
+              f"- Processed this run: {report['processed_this_run']}",
+              f"- Checkpointed films: {report['checkpointed_films']}",
+              f"- Completed films: {report['completed_films']}",
+              f"- Verified mapping rows in catalog: {report['verified_mapping_rows_in_catalog']}",
+              f"- Failed provider calls: {report['failed_provider_calls']}",
+              f"- Quota-deferred calls: {report['quota_deferred_provider_calls']}",
+              "",
+              "### Provider statuses",
+          ]
+          for provider, counts in report["provider_status_counts"].items():
+              lines.append(f"- **{provider}**")
+              lines.extend(f"  - {status}: {count}" for status, count in sorted(counts.items()))
+          lines.extend(["", "### Explicit scope", "- MDBList: ratings", "- Kinopoisk: metadata and ratings", "- Excluded: review text/authors/aggregates, LLM processing, redistribution"])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(lines) + "\n")
+          PY
+          else
+            echo "No enrichment report was generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload staging checkpoint and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchcut-multisource-enrichment-${{ github.run_id }}
+          path: |
+            data-pipeline/data/enrichment/checkpoint.json
+            data-pipeline/data/enrichment/quota-ledger.json
+            data-pipeline/data/enrichment/report.json
+          if-no-files-found: warn
+          retention-days: 7
