@@ -193,3 +193,6 @@ revoke all on function public.import_tmdb_catalog_batch(jsonb) from public;
 revoke all on function public.import_tmdb_catalog_batch(jsonb) from anon;
 revoke all on function public.import_tmdb_catalog_batch(jsonb) from authenticated;
 grant execute on function public.import_tmdb_catalog_batch(jsonb) to service_role;
+
+-- Refresh PostgREST so the newly created RPC is available to the importer.
+notify pgrst, 'reload schema';
