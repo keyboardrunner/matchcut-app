@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
         run: |
-          gh run download "$SOURCE_RUN_ID" \\\n  --repo "$GITHUB_REPOSITORY" \\\n  --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID" \\\n  --dir source-catalog
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID" --dir source-catalog
           SOURCE_FILE="$(find source-catalog -type f -path '*/normalized/movies.jsonl' -print -quit)"
           if [ -z "$SOURCE_FILE" ]; then
             SOURCE_FILE="$(find source-catalog -type f -name movies.jsonl -print -quit)"
