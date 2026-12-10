@@ -88,5 +88,31 @@ class ResumableEnrichmentTests(unittest.TestCase):
         self.assertEqual(saved["films"]["550"]["providers"]["mdblist"]["error_type"], "RuntimeError")
 
 
+
+    def test_resume_retries_only_failed_provider(self):
+        mdblist = Mock(return_value={"ratings": [{"source": "imdb", "value": "8.8", "votes": 200}]})
+        kp_fail = Mock(side_effect=RuntimeError("temporary failure"))
+        first = run_resumable_enrichment(
+            self.catalog, self.output, self.mapping,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=1, mdblist_fetcher=mdblist, kinopoisk_fetcher=kp_fail,
+        )
+        self.assertEqual(first["failed_provider_calls"], 1)
+
+        kp_ok = Mock(return_value={
+            "kinopoiskId": 361, "nameRu": "Бойцовский клуб",
+            "ratingKinopoisk": 8.7, "ratingKinopoiskVoteCount": 100,
+        })
+        second = run_resumable_enrichment(
+            self.catalog, self.output, self.mapping,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=1, mdblist_fetcher=mdblist, kinopoisk_fetcher=kp_ok,
+        )
+        self.assertEqual(second["failed_provider_calls"], 0)
+        mdblist.assert_called_once()
+        kp_ok.assert_called_once_with(361, self.kp_policy)
+        saved = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(saved["films"]["550"]["status"], "completed")
+
 if __name__ == "__main__":
     unittest.main()
