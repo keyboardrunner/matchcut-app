@@ -70,7 +70,15 @@ The project owner has confirmed that Matchcut has the necessary rights to perman
 
 Keep provider attribution and source timestamps. Do not silently substitute one provider's rating for another. Do not place API keys or raw credentials in Git, artifacts, logs, or client code.
 
-## 6. Rollout
+## 6. Production pilot status and read-only audit
+
+The schema extension has been applied to the linked Supabase project. The 100-record production import completed successfully in GitHub Actions run [48647039913](https://github.com/keyboardrunner/matchcut-app/actions/runs/48647039913). The importer reported 100 processed records in one batch. This confirms successful importer execution, but does not by itself independently verify the resulting table contents.
+
+A dedicated `matchcut-supabase-audit` command and manual workflow (`Supabase catalog audit`) perform GET-only checks against `movies`, `movie_external_ids`, `movie_ratings`, `movie_import_jobs`, and `movie_dna`. The audit reports table counts, missing identities, duplicate provider mappings, orphan references, and missing/mismatched TMDB external-ID crosswalks. It never writes to the database and uses the service-role secret only inside GitHub Actions.
+
+Next: run the audit against the 100-film pilot; investigate any integrity issues; verify idempotency with a controlled repeat import; then import the existing reviewed 1,000-film staging artifact and run the audit again.
+
+## 7. Rollout
 
 1. Apply the schema extension migration.
 2. Run the new workflow in dry-run mode against the reviewed 100-film catalog artifact.
