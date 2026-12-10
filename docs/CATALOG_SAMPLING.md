@@ -10,11 +10,8 @@ For a requested target of **N** films across an inclusive release-year range:
 
 1. Split N as evenly as possible across every release year. Per-year quotas differ by at most one.
 2. Within each year's quota, reserve roughly 40% for broad discovery: popularity and vote-count rankings.
-3. Use the remaining slots for targeted discovery lanes:
-   - original-language filters (`with_original_language`);
-   - genre filters (`with_genres`);
-   - origin-country filters (`with_origin_country`).
-4. Rotate the target language, genre, and country across years so the same few categories do not dominate every year.
+3. Use the remaining slots for targeted discovery across all three dimensions. At larger per-year quotas, split each dimension across several rotating language, genre, and origin-country targets rather than assigning one target to an entire year.
+4. Rotate target windows across years. The importer currently uses up to 4 language, 5 genre, and 5 country targets per year when the corresponding allocation is large enough; small smoke-test quotas use fewer targets. Split each dimension's quota as evenly as possible across its selected lanes.
 5. Deduplicate globally by TMDB ID. If lanes overlap or a target lane runs out of results, continue paging and use broad popularity/vote-count fallback lanes to fill the year quota.
 6. Verify the canonical release year from the movie details response before staging a record.
 7. Save progress after each film. On resume, count staged records by release year and fill only the remaining per-year quota.
@@ -57,7 +54,7 @@ Do not force every country, language, and genre into equal proportions. The prod
 ## Next-stage catalog plan
 
 1. Apply the coverage review criteria to the 1,000-film baseline and inspect actual titles in underrepresented categories.
-2. Revise targeted discovery lanes only where the audit identifies a real blind spot; do not blindly optimize aggregate counts.
+2. Use multi-target rotating discovery lanes so larger year quotas cover several genres, languages, and countries within each year; retain title-level review and do not blindly optimize aggregate counts.
 3. Run a 5,000-film staging sample after the revised strategy is ready.
 4. Compare coverage and title-level diversity with the 1,000-film baseline.
 5. Preserve source query, ranking pass, retrieval timestamp, and provider IDs as provenance.

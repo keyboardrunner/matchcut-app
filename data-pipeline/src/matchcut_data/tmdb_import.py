@@ -157,13 +157,30 @@ TARGET_ORIGIN_COUNTRIES = (
 )
 
 
-def build_year_sampling_plan(year: int, quota: int, year_index: int) -> list[tuple[str, dict[str, str], int]]:
-    """Build deterministic per-year lanes for popularity and catalog diversity.
+def _rotating_targets(targets: tuple[Any, ...], year_index: int, count: int) -> list[Any]:
+    """Return a deterministic, wrapping window of targets for one release year."""
+    if not targets or count <= 0:
+        return []
+    start = (year_index * count) % len(targets)
+    return [targets[(start + offset) % len(targets)] for offset in range(min(count, len(targets)))]
 
-    Every year keeps popularity/vote-count discovery, while the remaining slots
-    rotate through language, genre, and production-origin filters. Any lane
-    that cannot fill its allocation is followed by the other lanes and then
-    the broad popularity fallbacks in the importer.
+
+def _split_lane_quota(total: int, lane_count: int, rotation: int) -> list[int]:
+    """Split a category allocation evenly across lanes, rotating remainder slots."""
+    if total <= 0 or lane_count <= 0:
+        return []
+    result = [total // lane_count] * lane_count
+    for offset in range(total % lane_count):
+        result[(rotation + offset) % lane_count] += 1
+    return result
+
+
+def build_year_sampling_plan(year: int, quota: int, year_index: int) -> list[tuple[str, dict[str, str], int]]:
+    """Build deterministic per-year lanes for broad and multi-target discovery.
+
+    At larger per-year quotas, each diversity dimension is spread across several
+    rotating targets instead of assigning one genre/language/country to an
+    entire year. Small smoke-test quotas naturally use fewer targets.
     """
     if quota <= 0:
         return []
@@ -178,19 +195,31 @@ def build_year_sampling_plan(year: int, quota: int, year_index: int) -> list[tup
     for offset in range(diversity_slots % 3):
         allocations[("language", "genre", "country")[(year_index + offset) % 3]] += 1
 
-    language = TARGET_LANGUAGES[year_index % len(TARGET_LANGUAGES)]
-    genre = TARGET_GENRES[year_index % len(TARGET_GENRES)]
-    country = TARGET_ORIGIN_COUNTRIES[year_index % len(TARGET_ORIGIN_COUNTRIES)]
     lanes: list[tuple[str, dict[str, str], int]] = [
         ("popularity", {"sort_by": "popularity.desc"}, popularity_quota),
-        ("vote_count", {"sort_by": "vote_count.desc"}, vote_quota),
     ]
-    if allocations["language"]:
-        lanes.append(("language", {"sort_by": "vote_count.desc", "with_original_language": language}, allocations["language"]))
-    if allocations["genre"]:
-        lanes.append(("genre", {"sort_by": "vote_count.desc", "with_genres": str(genre)}, allocations["genre"]))
-    if allocations["country"]:
-        lanes.append(("country", {"sort_by": "vote_count.desc", "with_origin_country": country}, allocations["country"]))
+    if vote_quota:
+        lanes.append(("vote_count", {"sort_by": "vote_count.desc"}, vote_quota))
+
+    target_specs = (
+        ("language", TARGET_LANGUAGES, "with_original_language", 4),
+        ("genre", TARGET_GENRES, "with_genres", 5),
+        ("country", TARGET_ORIGIN_COUNTRIES, "with_origin_country", 5),
+    )
+    for dimension, targets, filter_name, desired_lanes in target_specs:
+        allocation = allocations[dimension]
+        if allocation <= 0:
+            continue
+        lane_count = min(desired_lanes, len(targets), allocation)
+        selected = _rotating_targets(targets, year_index, lane_count)
+        lane_quotas = _split_lane_quota(allocation, lane_count, year_index)
+        for target, lane_quota in zip(selected, lane_quotas):
+            if lane_quota:
+                lanes.append((
+                    dimension,
+                    {"sort_by": "vote_count.desc", filter_name: str(target)},
+                    lane_quota,
+                ))
     return lanes
 
 
