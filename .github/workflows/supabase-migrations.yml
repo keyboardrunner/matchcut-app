@@ -96,7 +96,7 @@ jobs:
           missing_tables = [
               name for name in tables
               if not re.search(
-                  rf"CREATE TABLE public\\.{re.escape(name)}\\s*\\(",
+                  rf"CREATE TABLE public\.{re.escape(name)}\s*\(",
                   sql,
                   re.IGNORECASE,
               )
@@ -104,7 +104,7 @@ jobs:
           rls_disabled = [
               name for name in tables
               if not re.search(
-                  rf"ALTER TABLE public\\.{re.escape(name)} ENABLE ROW LEVEL SECURITY;",
+                  rf"ALTER TABLE public\.{re.escape(name)} ENABLE ROW LEVEL SECURITY;",
                   sql,
                   re.IGNORECASE,
               )
