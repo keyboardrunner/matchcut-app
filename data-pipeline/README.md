@@ -17,6 +17,14 @@ Initial implementation: TMDB catalog staging importer, JSONL validator, and expl
 
 Create a token in your TMDB account API settings. Never commit it.
 
+## Import exact benchmark films
+
+For a contrastive benchmark, fetch exact TMDB IDs instead of relying on discovery sampling:
+
+    matchcut-tmdb-import --movie-ids 335984,8363,244786
+
+This writes only those exact movie records to the normal staging output and keeps the usual ID checkpoint. The GitHub Actions workflow exposes the same optional `movie_ids` input. Exact-ID mode bypasses year quotas and discovery; it does not change the default stratified import.
+
 ## Import a small sample
 
     matchcut-tmdb-import --limit 100 --from-year 2010 --to-year 2024
