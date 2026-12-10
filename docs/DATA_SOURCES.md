@@ -1,83 +1,91 @@
 # Data Sources & Access Matrix
 
-> Reviewed: 2026-12-08. Provider selection is a product decision, not blanket permission to collect, retain, redistribute, or process data with an LLM.
+> Reviewed: 2026-12-10. Technical API access and permission to retain, redistribute, or process provider data are separate questions.
 
-## Selected providers
+## Canonical source roles
 
-1. TMDB — canonical movie catalog.
-2. IMDb — ratings and reviews.
-3. Letterboxd — ratings and reviews.
-4. Kinopoisk — ratings and reviews.
-5. Rotten Tomatoes — critic and audience ratings/reviews.
+1. **TMDB — canonical catalog and identity anchor.** Initial discovery, TMDB ID, base metadata, credits, keywords, synopsis and images, subject to TMDB terms and attribution.
+2. **MDBList — cross-provider ratings and supplemental metadata.** Use its lookup by TMDB/IMDb ID to retrieve available source-specific ratings, vote counts and selected metadata. MDBList is an aggregator; retain the original rating provider identity rather than treating MDBList as the creator of every score.
+3. **Kinopoisk Unofficial API — Russian-market enrichment.** Third-party API for Kinopoisk IDs, Russian-language metadata, Kinopoisk ratings/votes, critic ratings and review aggregates. This is not an official Kinopoisk API.
+4. **IMDb, Letterboxd, Rotten Tomatoes, Metacritic, Trakt — upstream signals only when returned by MDBList.** Their appearance in an MDBList response does not grant Matchcut independent access or rights to their underlying datasets.
 
-## Current integration decision
+## Technical verification (2026-12-10)
 
-| Provider | Intended role | Verified path / restriction | Decision |
+GitHub Actions workflow `.github/workflows/multisource-api-smoke-test.yml` successfully returned HTTP 200 for all five checks in run [48545194070](https://github.com/keyboardrunner/matchcut-app/actions/runs/48545194070):
+
+- MDBList lookup by IMDb ID `tt0137523`.
+- MDBList lookup by TMDB ID `550`.
+- Kinopoisk keyword search for Fight Club.
+- Kinopoisk film details for Kinopoisk ID `361`.
+- Kinopoisk reviews endpoint for film `361`.
+
+The artifact confirms response shapes and technical reachability only. It is not a license or approval to retain, redistribute, or submit the returned content to an LLM.
+
+## Provider capability and limits
+
+| Provider | Intended role | Technically verified fields | Limits / status |
 |---|---|---|---|
-| TMDB | Catalog, metadata, native rating | Official v3 API; bearer token or API key; developer use requires attribution | Implement first |
-| IMDb | Rating and reviews | Official TSV datasets are limited to personal, non-commercial use and may not be repurposed into an online/offline movie database except individual personal use; review data is a separate licensed product | Do not ingest into shared Matchcut DB without written permission |
-| Letterboxd | Ratings and reviews | API is request-only; current access page says it is not granting access for recommendation, data-analysis, LLM/GPT, private/personal projects, or recreating paid features | Blocked for Matchcut recommendation/LLM use unless written permission/policy change |
-| Kinopoisk | Russian ratings and reviews | No general official public API identified; third-party unofficial APIs exist and expose review endpoints | Evaluate provider terms and rights before enabling |
-| Rotten Tomatoes | Critic/audience scores and reviews | RT requests a licensing proposal for API/data feeds and brand use | Blocked pending written access |
+| TMDB | Canonical catalog | IDs, metadata, credits, keywords, native TMDB rating | Active staging importer; follow TMDB terms and attribution |
+| MDBList | Rating aggregator and supplemental metadata | IMDb/Metacritic ratings in the Fight Club sample; source, score, votes, IDs, genres, runtime, budget/revenue, language, country, certification, streaming fields | Free tier: 1,000 requests/day; max 1,000 reads and 300 writes per 5-minute window. API access works. Reuse/retention rights need confirmation |
+| Kinopoisk Unofficial API | Russian metadata, ratings and audience aggregates | Kinopoisk ID, IMDb ID, KP/IMDb/critic scores and vote counts, Russian synopsis, genres, countries, runtime, age rating, review totals and sentiment counts | New-user daily quota is documented as 500 requests/day; 25 requests/sec also applies, with endpoint-specific limits. Third-party API; retention and processing rights need confirmation |
+| IMDb | Upstream rating source via MDBList | IMDb rating and vote count may be present in MDBList response | Do not independently ingest IMDb datasets or reviews; MDBList pass-through does not waive IMDb restrictions |
+| Letterboxd | Upstream rating source via MDBList | May be present depending on title/response | Letterboxd API access policy excludes recommendation/data-analysis/LLM use cases currently; do not treat MDBList aggregation as a workaround |
+| Rotten Tomatoes | Upstream critic/audience source via MDBList | May be present depending on title/response | RT licensing required for direct use; MDBList response does not prove a sublicense |
+| Metacritic | Upstream critic/user rating source via MDBList | Critic score and vote count were present in smoke-test sample | Confirm MDBList and upstream rights before persistent use |
 
-## TMDB
+Official/reference documentation:
+- MDBList API: https://docs.mdblist.com/docs/api and https://api.mdblist.com/docs/
+- MDBList terms: https://mdblist.com/terms/
+- Kinopoisk Unofficial API docs: https://kinopoiskapiunofficial.tech/documentation/api/
+- Kinopoisk Unofficial API rate information: https://kinopoiskapiunofficial.tech/rates
+- TMDB developer docs: https://developer.themoviedb.org/docs/getting-started
+- IMDb dataset terms: https://developer.imdb.com/non-commercial-datasets/
+- Letterboxd API access: https://letterboxd.com/api-beta/access/
+- Rotten Tomatoes licensing: https://www.rottentomatoes.com/help_desk/licensing
 
-Official docs:
-- Getting started: https://developer.themoviedb.org/docs/getting-started
-- Authentication: https://developer.themoviedb.org/docs/authentication-application
-- FAQ / attribution: https://developer.themoviedb.org/docs/faq
+## Data mapping
 
-API base: https://api.themoviedb.org/3
+### MDBList
 
-Use the read access bearer token in the Authorization header. Do not put credentials in code, URLs, logs, or Git. TMDB's developer API is available for non-commercial use subject to its terms and attribution requirements. Use /discover/movie and /movie/{id}?append_to_response=credits,keywords. Respect rate limits and attribution/logo requirements.
+Preserve each rating as its own record with its upstream source key (for example `imdb`, `metacritic`, `letterboxd`, `tomato`, `tmdb`, `trakt` when present), native score, normalized score if explicitly supplied, vote count, and source URL/reference. Never average sources into a universal rating.
 
-## IMDb
+Potential supplemental catalog fields: external IDs, genres, runtime, original/spoken language, country, certification/age rating, budget, revenue, production companies, awards, trailer, and streaming/watch-provider availability. Streaming availability is volatile and must be treated as a timestamped snapshot, not canonical movie metadata.
 
-Official information: https://developer.imdb.com/non-commercial-datasets/
+### Kinopoisk
 
-IMDb states that its public non-commercial datasets are for personal, non-commercial use and cannot be repurposed to create an online/offline movie database except for individual personal use. A shared friends-only app still creates a shared catalog; do not assume it qualifies. Do not scrape IMDb or import the public datasets into Matchcut without written permission for this exact use. Licensed products are a separate route.
+Potential fields: `kinopoiskId`, `imdbId`, Russian/original titles, year, runtime, genres, countries, age rating, Russian synopsis, Kinopoisk rating and vote count, IMDb rating and vote count, film-critic rating and vote count, and review aggregate counts (total / positive / neutral / negative).
 
-## Letterboxd
+IMDb values returned by Kinopoisk are still IMDb-origin values. Keep their provider identity and do not duplicate them as Kinopoisk ratings.
 
-- API access: https://letterboxd.com/api-beta/access/
-- API docs: https://api-docs.letterboxd.com/
+Review text is not part of the default ingestion contract. Do not retain full review bodies, author names, or submit review text to an LLM until written permission explicitly covers storage, derived analysis, retention, and redistribution. Aggregate counts may also require confirmation before persistent use.
 
-The current access page explicitly excludes recommendation, data-analysis/visualization, LLM/GPT, private/personal projects, and recreating paid features from the use cases for which API access is being granted. Do not scrape, reverse-engineer private endpoints, or use member exports as a workaround for populating Matchcut's recommendation corpus.
+## Rights and processing policy
 
-## Kinopoisk
+A successful API response is not permission. For each provider and field group, record:
+- `access_basis`;
+- `can_store_metadata`;
+- `can_store_ratings`;
+- `can_store_review_aggregates`;
+- `can_store_review_text`;
+- `can_process_with_llm`;
+- `can_redistribute`;
+- attribution requirements;
+- retention policy and review date.
 
-No general official public developer API was identified. A third-party unofficial API documents film details and reviews: https://kinopoiskapiunofficial.tech/documentation/api/
+Unknown permission is false. Until confirmed, adapters may run controlled smoke tests and inspect temporary diagnostics, but persistent catalog import and LLM processing remain disabled for that provider. Never use scraping, private endpoints, or access-control workarounds.
 
-This is not an official Kinopoisk API. A third-party token does not establish rights to reuse the underlying content. Confirm provider terms, quotas, source rights, review-text retention, and LLM-processing permission before enabling an adapter. Do not scrape kinopoisk.ru or bypass access controls.
+## Existing restrictions retained
 
-## Rotten Tomatoes
+- IMDb public TSV datasets are limited to personal, non-commercial use and cannot be repurposed into a shared movie database without written permission.
+- Letterboxd's current API access policy excludes recommendation, data-analysis/visualization and LLM/GPT use cases.
+- Rotten Tomatoes requires a licensing proposal for API/data feeds and brand use.
+- Kinopoisk Unofficial API is a third-party service; its token does not establish rights to underlying Kinopoisk content.
+- MDBList terms require compliance with applicable laws and third-party provider terms. Its API key is for access, not an automatic sublicense to every upstream source.
 
-Licensing information: https://www.rottentomatoes.com/help_desk/licensing
+## Activation sequence
 
-RT asks applications integrating data via APIs/data feeds to submit a proposal for review and access. Do not scrape scores, critic reviews, audience reviews, consensus text, or branded assets. Keep the adapter disabled until written access and attribution/linking requirements are confirmed.
-
-## Required provider policy flags
-
-Each adapter must declare:
-- enabled
-- access_basis: official_api | open_dataset | licensed_feed | third_party_api | manual
-- can_store_metadata
-- can_store_ratings
-- can_store_review_text
-- can_process_with_llm
-- can_redistribute
-- attribution_required
-- retention_policy
-- terms_reviewed_at
-
-Unknown permission is false. A successful HTTP response does not imply permission.
-
-## Sequence
-
-1. Implement TMDB catalog import.
-2. Keep IMDb disabled pending permission for a shared database.
-3. Keep Letterboxd disabled for recommendation/LLM use under the currently published policy.
-4. Evaluate Kinopoisk third-party provider rights and terms.
-5. Request Rotten Tomatoes access and keep disabled pending approval.
-
-Non-commercial intent does not override provider terms, copyright, database rights, rate limits, or LLM-processing restrictions.
+1. Keep TMDB as the canonical catalog and ID anchor.
+2. Complete written rights/retention review for MDBList and Kinopoisk with the API operators, including upstream rights where relevant.
+3. Implement isolated, policy-gated adapters and normalized staging outputs.
+4. Run a small staging enrichment sample; compare field coverage, match accuracy, API cost/quota and data quality.
+5. Enable only approved field groups. Keep full review text and LLM processing disabled until explicitly approved.

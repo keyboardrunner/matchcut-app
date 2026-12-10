@@ -61,3 +61,18 @@ The model must return null when evidence is insufficient, distinguish plot facts
 - Human review: calibrate difficult axes and resolve conflicts.
 
 Store schema_version, generator_version, model provider/id, prompt_version, evidence_manifest, generated_at, and validation_status.
+
+
+## Multi-source evidence policy (2026-12-10)
+
+Source roles must remain distinct:
+
+- TMDB synopsis, keywords and metadata can support conservative Content DNA inference, within TMDB's permitted use.
+- MDBList ratings are audience/critic signals only when the response identifies the upstream provider and rating type. They do not describe the film's narrative or visual style and must never be used to infer Content DNA.
+- Kinopoisk metadata and Russian synopsis may enrich Content DNA only when persistent storage and LLM processing rights are confirmed. Otherwise, they remain unavailable to the generator.
+- Kinopoisk review totals and positive/neutral/negative counts may support limited Audience DNA aggregates only after storage/derived-analysis permission is confirmed. They cannot support detailed themes, tags, or emotional descriptors.
+- Full review bodies are excluded from the default evidence packet. No author-identifiable review text is retained or sent to an LLM until written permission explicitly covers both actions.
+- MDBList rating records can support source-specific audience sentiment/quality signals, but preserve provider, scale, vote count and sample-size confidence. Do not collapse different sources into one score.
+- Streaming availability, budget, revenue, certification and production company are catalog/context fields, not Movie DNA axes.
+
+The evidence manifest must record the actual upstream provider (not only the aggregator), source reference, collection timestamp, language, permission flags, and retention expiry. A missing or disallowed source must not be silently substituted by another provider.
