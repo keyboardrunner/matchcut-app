@@ -24,7 +24,7 @@ Do not paste any of these values into issues, pull requests, commits, chat messa
 
 The workflow explicitly passes `--remote` to database commands so the Supabase CLI targets the linked hosted project rather than a local database. The database password is passed to `db push`, where the CLI uses it for the remote connection.
 
-The workflow pins Supabase CLI to **3.6.0** rather than resolving `latest` on every run. This makes the CI toolchain reproducible and avoids a runtime GitHub API lookup for the latest release. Review and update this pin deliberately when upgrading the CLI.
+The workflow pins Supabase CLI to **3.6.0** rather than resolving `latest` on every run. It uses `actions/checkout@v6` and `supabase/setup-cli@v3`, whose current implementations support GitHub Actions' Node.js 24 runtime. Review and update these pins deliberately when upgrading the toolchain.
 
 The current migration creates the canonical movie catalog, external IDs, provider ratings, source evidence, Movie DNA, DNA versions, and import-job tables. It enables Row Level Security (RLS) on these tables and intentionally creates no client-facing policies. Do not disable RLS or add broad `anon` access to make the tables appear in the client.
 
