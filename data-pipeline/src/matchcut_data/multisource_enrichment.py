@@ -61,7 +61,7 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     temporary.replace(path)
 
 
@@ -79,8 +79,6 @@ def run_resumable_enrichment(
     """Enrich up to limit not-yet-completed films; output is an atomic checkpoint."""
     if limit <= 0:
         raise ValueError("limit must be a positive integer.")
-    # Fail before reading/writing anything unless both provider access paths are
-    # explicitly configured. This avoids silently running a partial experiment.
     mdblist_policy.require_fetch()
     kinopoisk_policy.require_fetch()
     mdblist_policy.require_storage("ratings")
@@ -98,6 +96,7 @@ def run_resumable_enrichment(
     processed_this_run = 0
     failed = 0
     skipped = 0
+    terminal = {"completed", "no_rating_observations", "no_verified_id_mapping"}
     for movie in catalog:
         if processed_this_run >= limit:
             break
@@ -106,34 +105,42 @@ def run_resumable_enrichment(
             skipped += 1
             continue
         key = str(tmdb_id)
-        if key in state["films"] and state["films"][key].get("status") == "completed":
-            continue
+        previous = state["films"].get(key, {})
+        providers = dict(previous.get("providers", {}))
+        touched = False
 
-        entry: dict[str, Any] = {"tmdb_id": tmdb_id, "status": "completed", "providers": {}}
-        try:
-            mdblist_payload = mdblist_fetcher(tmdb_id, mdblist_policy)
-            ratings = normalize_mdblist_ratings(mdblist_payload)
-            entry["providers"]["mdblist"] = {
-                "status": "completed" if ratings else "no_rating_observations",
-                "ratings": ratings,
-            }
-        except Exception as exc:
-            failed += 1
-            entry["providers"]["mdblist"] = {"status": "failed", "error_type": type(exc).__name__}
+        if providers.get("mdblist", {}).get("status") not in terminal:
+            try:
+                payload = mdblist_fetcher(tmdb_id, mdblist_policy)
+                ratings = normalize_mdblist_ratings(payload)
+                providers["mdblist"] = {
+                    "status": "completed" if ratings else "no_rating_observations",
+                    "ratings": ratings,
+                }
+            except Exception as exc:
+                failed += 1
+                providers["mdblist"] = {"status": "failed", "error_type": type(exc).__name__}
+            touched = True
 
         kp_id = mapping.get(tmdb_id)
         if kp_id is None:
-            entry["providers"]["kinopoisk"] = {"status": "no_verified_id_mapping"}
-        else:
+            if providers.get("kinopoisk", {}).get("status") not in terminal:
+                providers["kinopoisk"] = {"status": "no_verified_id_mapping"}
+                touched = True
+        elif providers.get("kinopoisk", {}).get("status") not in terminal:
             try:
-                kp_payload = kinopoisk_fetcher(kp_id, kinopoisk_policy)
-                snapshot = normalize_kinopoisk_snapshot(kp_payload)
-                entry["providers"]["kinopoisk"] = {"status": "completed", "snapshot": snapshot}
+                payload = kinopoisk_fetcher(kp_id, kinopoisk_policy)
+                snapshot = normalize_kinopoisk_snapshot(payload)
+                providers["kinopoisk"] = {"status": "completed", "snapshot": snapshot}
             except Exception as exc:
                 failed += 1
-                entry["providers"]["kinopoisk"] = {"status": "failed", "error_type": type(exc).__name__}
+                providers["kinopoisk"] = {"status": "failed", "error_type": type(exc).__name__}
+            touched = True
 
-        state["films"][key] = entry
+        if not touched:
+            continue
+        status = "completed" if all(value.get("status") in terminal for value in providers.values()) else "partial"
+        state["films"][key] = {"tmdb_id": tmdb_id, "status": status, "providers": providers}
         _atomic_write_json(output_path, state)
         processed_this_run += 1
 
@@ -142,7 +149,8 @@ def run_resumable_enrichment(
         "status": "completed_with_errors" if failed else "completed",
         "catalog_rows": len(catalog),
         "processed_this_run": processed_this_run,
-        "checkpointed_films": completed,
+        "checkpointed_films": len(state["films"]),
+        "completed_films": completed,
         "failed_provider_calls": failed,
         "skipped_invalid_rows": skipped,
         "output": str(output_path),
