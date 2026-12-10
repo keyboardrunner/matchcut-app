@@ -17,15 +17,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--limit", type=int, choices=(50, 100), default=100)
-    parser.add_argument("--confirm-mdblist-ratings-storage", action="store_true")
     return parser
 
 
 def main() -> int:
     args = _parser().parse_args()
-    if not args.confirm_mdblist_ratings_storage:
-        print("Explicit MDBList ratings storage confirmation is required.", file=sys.stderr)
-        return 2
     if not args.catalog.is_file():
         print("Catalog file must exist.", file=sys.stderr)
         return 2
