@@ -88,3 +88,31 @@ Artifacts expire after 7 days. The workflow never commits catalog data or publis
 - Retry/checkpoint behavior works.
 - Re-run does not duplicate IDs within a single local staging workspace.
 - No token or data dump is committed.
+
+
+## Multi-source enrichment (new planned stage)
+
+The successful API smoke test proves that MDBList and Kinopoisk endpoints are reachable; it does not enable persistent ingestion. Add two isolated adapters after the rights gate is resolved.
+
+1. Load canonical TMDB staging rows and their TMDB/IMDb IDs.
+2. Request MDBList by TMDB ID (preferred) or IMDb ID as a fallback; do not perform title-only matching.
+3. Request Kinopoisk details using a verified Kinopoisk ID crosswalk. Search is a discovery aid, not sufficient identity proof by itself.
+4. Normalize provider-specific values into provider snapshots and separate rating observations.
+5. Record upstream source identity for every rating returned by MDBList/Kinopoisk.
+6. Keep streaming availability timestamped and separate from durable movie facts.
+7. Do not fetch full review pages during routine catalog enrichment. Review text storage and LLM analysis require explicit written permission.
+8. Enforce per-provider quotas, bounded retries, caching, checkpoints and idempotency. MDBList free tier is documented at 1,000 requests/day; Kinopoisk Unofficial API currently documents 500 requests/day for new users, plus request-per-second and endpoint-specific limits.
+9. Write only to staging JSONL/artifacts until a separate reviewed promotion milestone. No production DB writes.
+
+### Initial enrichment experiment after rights approval
+
+Use 50–100 films already in the TMDB staging catalog. Report:
+- exact ID match rate per provider;
+- records enriched and fields filled;
+- provider rating coverage by upstream source;
+- conflicts in runtime/year/genres/countries;
+- null/missing field rates;
+- API calls, quota remaining, retries and failures;
+- separate count of records blocked by rights policy.
+
+Do not run a 5,000-film enrichment sweep until this experiment passes and the daily quota plan is understood.
