@@ -313,7 +313,7 @@ def main() -> int:
     calls = 0
     remaining_target = max(0, args.limit - len(seen))
 
-    if remaining_target == 0:
+    if remaining_target == 0 and not args.movie_ids:
         print(f"Target already reached: {len(seen)} unique IDs in checkpoint.")
         return 0
     year_quotas = allocate_year_quotas(args.limit, args.from_year, args.to_year)
