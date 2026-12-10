@@ -93,22 +93,25 @@ jobs:
               "movie_import_jobs",
           )
 
-          missing_tables = [
-              name for name in tables
-              if not re.search(
-                  rf"CREATE TABLE public\.{re.escape(name)}\s*\(",
-                  sql,
+          def table_pattern(name: str) -> re.Pattern[str]:
+              # pg_dump may emit IF NOT EXISTS and/or quote schema/table identifiers.
+              return re.compile(
+                  rf'CREATE TABLE\s+(?:IF NOT EXISTS\s+)?'
+                  rf'(?:"?public"?\.)?"?{re.escape(name)}"?\s*\(',
                   re.IGNORECASE,
               )
-          ]
-          rls_disabled = [
-              name for name in tables
-              if not re.search(
-                  rf"ALTER TABLE public\.{re.escape(name)} ENABLE ROW LEVEL SECURITY;",
-                  sql,
+
+          def rls_pattern(name: str) -> re.Pattern[str]:
+              # pg_dump may include ONLY between ALTER TABLE and the qualified name.
+              return re.compile(
+                  rf'ALTER TABLE\s+(?:ONLY\s+)?'
+                  rf'(?:"?public"?\.)?"?{re.escape(name)}"?'
+                  rf'\s+ENABLE ROW LEVEL SECURITY\s*;',
                   re.IGNORECASE,
               )
-          ]
+
+          missing_tables = [name for name in tables if not table_pattern(name).search(sql)]
+          rls_disabled = [name for name in tables if not rls_pattern(name).search(sql)]
 
           print(f"Expected catalog tables: {len(tables)}")
           print(f"Found catalog tables: {len(tables) - len(missing_tables)}")
@@ -118,6 +121,10 @@ jobs:
           if rls_disabled:
               print("Tables without RLS: " + ", ".join(rls_disabled))
           if missing_tables or rls_disabled:
+              print("Schema dump diagnostic (first matching DDL lines):")
+              for line in sql.splitlines():
+                  if re.search(r"CREATE TABLE|ENABLE ROW LEVEL SECURITY", line, re.IGNORECASE):
+                      print(line[:300])
               sys.exit(1)
           print("Supabase catalog schema verification passed.")
           PY
