@@ -10,6 +10,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -17,7 +18,20 @@ from urllib.request import Request, urlopen
 
 
 class ProviderError(RuntimeError):
-    """Raised when a provider request or response cannot be handled."""
+    """Sanitized provider failure with retry metadata but no request URL."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retry_after_seconds: float | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after_seconds = retry_after_seconds
+        self.retryable = retryable
 
 
 class ProviderPolicyError(PermissionError):
@@ -74,9 +88,27 @@ def _request_json(url: str, headers: dict[str, str] | None = None, timeout: int 
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         # Never include request URLs: MDBList credentials are passed in its query string.
-        raise ProviderError(f"Provider returned HTTP {exc.code}.") from exc
+        retry_after = None
+        header = exc.headers.get("Retry-After") if exc.headers else None
+        if header:
+            try:
+                retry_after = max(0.0, float(header))
+            except ValueError:
+                try:
+                    retry_after = max(0.0, (parsedate_to_datetime(header) - datetime.now(timezone.utc)).total_seconds())
+                except (TypeError, ValueError, OverflowError):
+                    retry_after = None
+        raise ProviderError(
+            f"Provider returned HTTP {exc.code}.",
+            status_code=exc.code,
+            retry_after_seconds=retry_after,
+            retryable=exc.code == 429 or 500 <= exc.code <= 599,
+        ) from exc
     except (URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise ProviderError(f"Provider request failed: {type(exc).__name__}.") from exc
+        raise ProviderError(
+            f"Provider request failed: {type(exc).__name__}.",
+            retryable=isinstance(exc, (URLError, TimeoutError)),
+        ) from exc
     if not isinstance(payload, dict):
         raise ProviderError("Provider response must be a JSON object.")
     return payload
