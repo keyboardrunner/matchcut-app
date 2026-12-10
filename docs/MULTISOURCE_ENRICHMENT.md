@@ -46,9 +46,11 @@ approval actually covers the corresponding persistent field group.
 
 The pilot prioritizes films with a verified mapping. The initial committed
 crosswalk contains TMDB 550 ↔ Kinopoisk 361, cross-checked through IMDb ID
-`tt0137523`; all other Kinopoisk IDs remain unmapped until individually
-verified. Therefore, the pilot can make MDBList requests for the selected
-catalog rows, but Kinopoisk requests are made only for mapped rows.
+`tt0137523`. Since the baseline catalog covers 2010–2024 and does not contain
+this 1999 title, the workflow appends a minimal Fight Club fixture to the
+working input (not to the original TMDB artifact), guaranteeing one verified
+Kinopoisk request in the first pilot. All other Kinopoisk IDs remain unmapped
+until individually verified.
 
 The workflow uploads only the checkpoint, quota ledger, and report as a
 7-day staging artifact. It does not write to Supabase or production. The
