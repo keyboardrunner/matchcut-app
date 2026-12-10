@@ -96,17 +96,17 @@ jobs:
           def table_pattern(name: str) -> re.Pattern[str]:
               # pg_dump may emit IF NOT EXISTS and/or quote schema/table identifiers.
               return re.compile(
-                  rf"CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?"
-                  rf"(?:\\"?public\\"?\\.)?\\"?{re.escape(name)}\\"?\\s*\\(",
+                  rf'CREATE TABLE\s+(?:IF NOT EXISTS\s+)?'
+                  rf'(?:"?public"?\.)?"?{re.escape(name)}"?\s*\(',
                   re.IGNORECASE,
               )
 
           def rls_pattern(name: str) -> re.Pattern[str]:
               # pg_dump may include ONLY between ALTER TABLE and the qualified name.
               return re.compile(
-                  rf"ALTER TABLE\\s+(?:ONLY\\s+)?"
-                  rf"(?:\\"?public\\"?\\.)?\\"?{re.escape(name)}\\"?"
-                  rf"\\s+ENABLE ROW LEVEL SECURITY\\s*;",
+                  rf'ALTER TABLE\s+(?:ONLY\s+)?'
+                  rf'(?:"?public"?\.)?"?{re.escape(name)}"?'
+                  rf'\s+ENABLE ROW LEVEL SECURITY\s*;',
                   re.IGNORECASE,
               )
 
