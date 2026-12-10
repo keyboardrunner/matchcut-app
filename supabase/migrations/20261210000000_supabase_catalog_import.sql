@@ -102,9 +102,8 @@ begin
       returning id into v_movie_id;
 
       -- Existing provider IDs may only ever resolve to the same canonical movie.
-      foreach v_imdb_id in array array[nullif(v_record->>'imdb_id', '')]
-      loop
-        if v_imdb_id is not null then
+      v_imdb_id := nullif(v_record->>'imdb_id', '');
+      if v_imdb_id is not null then
           select movie_id into v_existing_movie_id
           from public.movie_external_ids
           where provider = 'imdb' and external_id = v_imdb_id;
@@ -125,8 +124,7 @@ begin
           on conflict (movie_id, provider) do update
             set external_id = excluded.external_id, match_method = excluded.match_method,
                 verified_at = coalesce(movie_external_ids.verified_at, excluded.verified_at);
-        end if;
-      end loop;
+      end if;
 
       insert into public.movie_external_ids (movie_id, provider, external_id, match_method, verified_at)
       values (v_movie_id, 'tmdb', v_tmdb_id::text, 'provider_native', now())
