@@ -47,9 +47,14 @@ def fetch_table(url: str, key: str, table: str, columns: str) -> list[dict[str, 
             raw_total = content_range.rsplit("/", 1)[1]
             if raw_total != "*":
                 total = int(raw_total)
-        if not payload or len(payload) < PAGE_SIZE:
+        if not payload:
             break
         offset += len(payload)
+        if total is not None:
+            if offset >= total:
+                break
+        elif len(payload) < PAGE_SIZE:
+            break
     return rows
 
 
