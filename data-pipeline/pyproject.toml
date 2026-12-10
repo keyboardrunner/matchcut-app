@@ -14,6 +14,7 @@ matchcut-tmdb-import = "matchcut_data.tmdb_import:main"
 matchcut-catalog-validate = "matchcut_data.catalog_validation:main"
 matchcut-catalog-promote = "matchcut_data.catalog_promote:main"
 matchcut-enrich-multisource = "matchcut_data.multisource_enrichment_cli:main"
+matchcut-enrich-mdblist = "matchcut_data.mdblist_enrichment_cli:main"
 
 matchcut-cross-source-audit = "matchcut_data.cross_source_matching:main"
 matchcut-kinopoisk-candidate-export = "matchcut_data.kinopoisk_candidates:main"
