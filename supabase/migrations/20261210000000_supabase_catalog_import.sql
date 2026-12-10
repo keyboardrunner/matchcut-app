@@ -27,8 +27,6 @@ declare
   v_imdb_id text;
   v_rating jsonb;
   v_fetched_at timestamptz;
-  v_inserted integer := 0;
-  v_updated integer := 0;
   v_skipped integer := 0;
   v_processed integer := 0;
   v_inserted integer := 0;
@@ -99,7 +97,7 @@ begin
         backdrop_path = coalesce(excluded.backdrop_path, movies.backdrop_path),
         popularity = coalesce(excluded.popularity, movies.popularity),
         updated_at = now()
-      returning id into v_movie_id;
+      returning id, (xmax = 0) into v_movie_id, v_was_inserted;
 
       -- Existing provider IDs may only ever resolve to the same canonical movie.
       v_imdb_id := nullif(v_record->>'imdb_id', '');
