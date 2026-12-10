@@ -1,0 +1,168 @@
+name: Kinopoisk candidate export
+
+on:
+  workflow_dispatch:
+    inputs:
+      catalog_run_id:
+        description: Successful TMDB catalog import run ID
+        required: true
+        default: "48523488314"
+        type: string
+      resume_run_id:
+        description: Previous candidate-export run ID to resume (leave empty for a new export)
+        required: false
+        type: string
+      limit:
+        description: Maximum TMDB films to search in this invocation
+        required: true
+        default: "100"
+        type: choice
+        options:
+          - "50"
+          - "100"
+      confirm_candidate_export:
+        description: Confirm API use and temporary staging of minimal Kinopoisk IDs, titles and years for matching
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  export-candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Validate inputs and confirmation
+        env:
+          SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          CONFIRM_EXPORT: ${{ inputs.confirm_candidate_export }}
+        run: |
+          if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "catalog_run_id must be numeric."
+            exit 1
+          fi
+          if [ -n "$RESUME_RUN_ID" ] && ! [[ "$RESUME_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "resume_run_id must be numeric."
+            exit 1
+          fi
+          if [ "$CONFIRM_EXPORT" != "true" ]; then
+            echo "Explicit candidate-export confirmation is required."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download TMDB catalog artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
+        run: |
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID" --dir source-catalog
+          SOURCE_FILE="$(find source-catalog -type f -path '*/normalized/movies.jsonl' -print -quit)"
+          if [ -z "$SOURCE_FILE" ]; then
+            SOURCE_FILE="$(find source-catalog -type f -name movies.jsonl -print -quit)"
+          fi
+          if [ -z "$SOURCE_FILE" ]; then
+            echo "movies.jsonl was not found in the selected artifact."
+            exit 1
+          fi
+          mkdir -p data-pipeline/data/kinopoisk-candidates
+          cp "$SOURCE_FILE" data-pipeline/data/kinopoisk-candidates/movies.jsonl
+
+      - name: Restore previous checkpoint and quota ledger
+        if: inputs.resume_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+        run: |
+          gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "matchcut-kinopoisk-candidates-$RESUME_RUN_ID" --dir previous-export
+          CHECKPOINT="$(find previous-export -type f -name checkpoint.json -print -quit)"
+          LEDGER="$(find previous-export -type f -name quota-ledger.json -print -quit)"
+          if [ -z "$CHECKPOINT" ] || [ -z "$LEDGER" ]; then
+            echo "Previous artifact must contain checkpoint.json and quota-ledger.json."
+            exit 1
+          fi
+          cp "$CHECKPOINT" data-pipeline/data/kinopoisk-candidates/checkpoint.json
+          cp "$LEDGER" data-pipeline/data/kinopoisk-candidates/quota-ledger.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pipeline
+        working-directory: data-pipeline
+        run: python -m pip install -e .
+
+      - name: Export minimal search candidates
+        working-directory: .
+        env:
+          KINOPOISK_API_TOKEN: ${{ secrets.KINOPOISK_API_TOKEN }}
+          LIMIT: ${{ inputs.limit }}
+        run: |
+          if [ -z "$KINOPOISK_API_TOKEN" ]; then
+            echo "KINOPOISK_API_TOKEN repository secret is missing."
+            exit 1
+          fi
+          python -m matchcut_data.kinopoisk_candidates \
+            --catalog data-pipeline/data/kinopoisk-candidates/movies.jsonl \
+            --checkpoint data-pipeline/data/kinopoisk-candidates/checkpoint.json \
+            --ledger data-pipeline/data/kinopoisk-candidates/quota-ledger.json \
+            --candidates-output data-pipeline/data/kinopoisk-candidates/candidates.jsonl \
+            --report data-pipeline/data/kinopoisk-candidates/report.json \
+            --limit "$LIMIT" \
+            --confirm-candidate-export
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          checkpoint = json.loads(Path("data-pipeline/data/kinopoisk-candidates/checkpoint.json").read_text())
+          with Path("data-pipeline/data/kinopoisk-candidates/candidates.jsonl").open("w", encoding="utf-8") as out:
+              for row in checkpoint["candidates"]:
+                  out.write(json.dumps(row, ensure_ascii=False) + "\n")
+          PY
+
+      - name: Add export summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report_path = Path("data-pipeline/data/kinopoisk-candidates/report.json")
+          if report_path.exists():
+              report = json.loads(report_path.read_text())
+              lines = [
+                  "## Kinopoisk candidate export",
+                  f"- Status: **{report['status']}**",
+                  f"- Processed this invocation: {report['processed_this_run']}",
+                  f"- Completed TMDB films: {report['completed_tmdb_count']}",
+                  f"- Candidate rows: {report['candidate_row_count']}",
+                  f"- Errors: {report['error_count']}",
+                  f"- Remaining catalog rows: {report['remaining_catalog_count']}",
+                  "",
+                  "Candidate rows are unverified and must pass offline matching and manual review.",
+              ]
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                  out.write("\n".join(lines) + "\n")
+          else:
+              echo = "No candidate-export report was generated."
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                  out.write(echo + "\n")
+          PY
+
+      - name: Upload candidate export and resume state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchcut-kinopoisk-candidates-${{ github.run_id }}
+          path: |
+            data-pipeline/data/kinopoisk-candidates/checkpoint.json
+            data-pipeline/data/kinopoisk-candidates/quota-ledger.json
+            data-pipeline/data/kinopoisk-candidates/candidates.jsonl
+            data-pipeline/data/kinopoisk-candidates/report.json
+          if-no-files-found: warn
+          retention-days: 7

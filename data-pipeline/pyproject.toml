@@ -16,6 +16,7 @@ matchcut-catalog-promote = "matchcut_data.catalog_promote:main"
 matchcut-enrich-multisource = "matchcut_data.multisource_enrichment_cli:main"
 
 matchcut-cross-source-audit = "matchcut_data.cross_source_matching:main"
+matchcut-kinopoisk-candidate-export = "matchcut_data.kinopoisk_candidates:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
