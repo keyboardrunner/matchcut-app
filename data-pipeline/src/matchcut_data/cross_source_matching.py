@@ -197,7 +197,8 @@ def build_cross_source_coverage_audit(
         "unmapped_catalog_count": len(catalog_ids - verified_ids),
         "candidate_only_count": len((candidate_ids & catalog_ids) - verified_ids),
         "candidate_review_status_counts": dict(sorted(candidate_statuses.items())),
-        "invalid_verified_mapping_rows": invalid_verified_rows,\n        "conflicting_verified_mapping_rows": conflicting_verified_pairs,
+"invalid_verified_mapping_rows": invalid_verified_rows,
+        "conflicting_verified_mapping_rows": conflicting_verified_pairs,
         "kinopoisk_calls_eligible": len(verified_ids),
         "policy": {
             "candidate_matches_are_not_verified": True,
