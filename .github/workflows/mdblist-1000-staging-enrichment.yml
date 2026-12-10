@@ -20,11 +20,6 @@ on:
         options:
           - "50"
           - "100"
-      confirm_mdblist_ratings_storage:
-        description: Confirm MDBList ratings may be stored in this temporary staging artifact
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -39,7 +34,6 @@ jobs:
         env:
           SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
           RESUME_RUN_ID: ${{ inputs.resume_run_id }}
-          CONFIRM_STORAGE: ${{ inputs.confirm_mdblist_ratings_storage }}
         run: |
           if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "catalog_run_id must be numeric."
@@ -47,10 +41,6 @@ jobs:
           fi
           if [ -n "$RESUME_RUN_ID" ] && ! [[ "$RESUME_RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "resume_run_id must be numeric."
-            exit 1
-          fi
-          if [ "$CONFIRM_STORAGE" != "true" ]; then
-            echo "Explicit MDBList ratings storage confirmation is required."
             exit 1
           fi
 
