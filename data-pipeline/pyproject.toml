@@ -13,6 +13,7 @@ dependencies = []
 matchcut-tmdb-import = "matchcut_data.tmdb_import:main"
 matchcut-catalog-validate = "matchcut_data.catalog_validation:main"
 matchcut-catalog-promote = "matchcut_data.catalog_promote:main"
+matchcut-supabase-import = "matchcut_data.supabase_catalog_import:main"
 matchcut-enrich-multisource = "matchcut_data.multisource_enrichment_cli:main"
 matchcut-enrich-mdblist = "matchcut_data.mdblist_enrichment_cli:main"
 
