@@ -97,3 +97,19 @@ Record provider, adapter version, query strategy, timestamps, requested/fetched/
 - Missing evidence yields null, not an invented neutral score.
 - Imports resume safely and create no duplicate provider IDs.
 - No provider adapter is enabled until its access basis and retention rules are documented.
+
+
+## Multi-source enrichment contract (2026-12-10)
+
+TMDB remains the canonical movie record and initial identity anchor. MDBList and Kinopoisk are enrichment providers, not competing catalog authorities.
+
+- Attach MDBList using its exact TMDB or IMDb cross-reference. Preserve all returned source IDs, but never match on title alone.
+- Attach Kinopoisk using its exact IMDb ID where available; otherwise require an exact verified mapping or manual review. A title/year match alone is insufficient for automatic linking.
+- Store source-specific ratings independently, including original provider, rating type, score, scale, vote count, source reference and fetched_at. IMDb ratings returned through MDBList or Kinopoisk remain IMDb-origin ratings.
+- Keep budget/revenue, certification, runtime, genres, countries and language as provider-attributed observations until conflicts are reconciled. Do not silently overwrite TMDB canonical values.
+- Treat streaming availability as a short-lived provider snapshot with a fetched_at timestamp.
+- Store review aggregates separately from review text. Full review text, author names and LLM processing remain disabled unless rights explicitly permit them.
+- Use policy flags per provider and field group. Unknown storage, retention, redistribution or LLM permission is false.
+- Enrichment must be idempotent and resumable; repeated runs update provider snapshots without duplicating movie identities or rating observations.
+
+No production SQL migration or database publication is part of the API smoke-test milestone.
