@@ -68,11 +68,7 @@ jobs:
             fi
             matchcut-tmdb-import --movie-ids "$MOVIE_IDS"
           else
-            matchcut-tmdb-import \\
-              --limit "$LIMIT" \\
-              --from-year "$FROM_YEAR" \\
-              --to-year "$TO_YEAR" \\
-              --min-votes "$MIN_VOTES"
+            matchcut-tmdb-import --limit "$LIMIT" --from-year "$FROM_YEAR" --to-year "$TO_YEAR" --min-votes "$MIN_VOTES"
           fi
 
       - name: Validate normalized staging catalog
