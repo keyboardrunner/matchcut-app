@@ -123,12 +123,29 @@ def run_import(
     results: list[dict[str, Any]] = []
     for start in range(0, len(records), batch_size):
         batch = records[start:start + batch_size]
-        result = call_supabase_rpc(supabase_url, service_key, batch)
+        try:
+            result = call_supabase_rpc(supabase_url, service_key, batch)
+        except RuntimeError as exc:
+            return {
+                "status": "partial_failure" if results else "failed",
+                "mode": mode,
+                "record_count": len(records),
+                "batch_count": len(results),
+                "batches": results,
+                "failed_batch": len(results) + 1,
+                "error": str(exc),
+            }
         results.append(result)
         if result.get("status") != "completed":
-            raise RuntimeError(
-                f"Supabase rejected batch {len(results)}: {result.get('error', 'unknown database error')}"
-            )
+            return {
+                "status": "partial_failure" if len(results) > 1 else "failed",
+                "mode": mode,
+                "record_count": len(records),
+                "batch_count": len(results),
+                "batches": results,
+                "failed_batch": len(results),
+                "error": result.get("error", "unknown database error"),
+            }
 
     return {
         "status": "completed",
@@ -173,7 +190,7 @@ def main() -> int:
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({key: report[key] for key in ("status", "mode", "record_count", "batch_count") if key in report}, ensure_ascii=False))
-    return 0
+    return 0 if report.get("status") in {"dry_run_passed", "completed"} else 1
 
 
 if __name__ == "__main__":
