@@ -78,6 +78,26 @@ class SupabaseCatalogImportTests(unittest.TestCase):
         self.assertEqual(result["batch_count"], 2)
         self.assertEqual(rpc.call_count, 2)
 
+    def test_partial_failure_keeps_successful_batch_ledger_in_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_catalog(directory, 3)
+            with patch(
+                "matchcut_data.supabase_catalog_import.call_supabase_rpc",
+                side_effect=[
+                    {"status": "completed", "processed_count": 2},
+                    RuntimeError("network unavailable"),
+                ],
+            ):
+                result = run_import(
+                    path, mode="apply", batch_size=2,
+                    supabase_url="https://example.supabase.co",
+                    service_key="test-service-role",
+                    confirm_reviewed=True,
+                )
+        self.assertEqual(result["status"], "partial_failure")
+        self.assertEqual(result["batch_count"], 1)
+        self.assertEqual(result["failed_batch"], 2)
+
     def test_rejects_non_array_import_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             path = write_catalog(directory, 1)
