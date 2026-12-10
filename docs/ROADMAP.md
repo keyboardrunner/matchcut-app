@@ -30,9 +30,9 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Проверить техническую доступность MDBList и Kinopoisk API — smoke test 48545194070, все 5 запросов HTTP 200.
 - [ ] Зафиксировать точный объём полученных разрешений MDBList и Kinopoisk для каждого поля и операции; пользователь сообщил, что разрешения получены, но workflow отдельно требует подтверждения трёх используемых групп полей. LLM, отзывы и redistribution в пилот не входят.
 - [x] Реализовать первый policy-gated слой MDBList/Kinopoisk adapters — изолированные API-клиенты, нормализация рейтингов с upstream attribution, fail-closed policy и unit-тесты; без записи данных. См. `docs/MULTISOURCE_ADAPTERS.md`.
-- [x] Реализовать resumable policy-gated enrichment runner — атомарный checkpoint, возобновление, retry только упавшего провайдера, ручной verified ID-crosswalk для Kinopoisk; без workflow и live-запусков. См. `docs/MULTISOURCE_ENRICHMENT.md`.
+- [x] Реализовать resumable policy-gated enrichment runner — атомарный checkpoint, возобновление, retry только упавшего провайдера, ручной verified ID-crosswalk для Kinopoisk. См. `docs/MULTISOURCE_ENRICHMENT.md`.
 - [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner. Live staging не запускался.
-- [ ] Провести первый live staging-пилот на 50–100 фильмах через ручной GitHub Actions workflow; запуск требует явных подтверждений MDBList ratings, Kinopoisk metadata и Kinopoisk ratings. CLI, workflow и короткоживущий artifact добавлены в текущий PR; до merge и успешного запуска этап не считается завершённым.
+- [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; workflow требует явных подтверждений MDBList ratings, Kinopoisk metadata и Kinopoisk ratings. **Live-запуск ещё не подтверждён.**
 - [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
 - [ ] Реализовать интерфейс и полный сценарий Movie Night.
@@ -291,3 +291,21 @@ Recommendation Engine подбирает фильмы для конкретно�
 - Если этап запланирован, но к нему не приступали, использовать «Не в работе».
 - При изменении порядка работ обновлять раздел «Ближайшая последовательность работ».
 - Для деталей реализации ссылаться на профильные документы в `docs/`, а не дублировать их содержимое здесь.
+
+
+### 3.1. Cross-source matching и аудит покрытия
+
+| Задача | Статус | Комментарий |
+|---|---|---|
+| Зафиксировать TMDB как canonical ID и единый каталог | **Сделано** | MDBList и Kinopoisk обогащают записи TMDB, а не формируют независимые каталоги |
+| Реализовать offline candidate matching TMDB ↔ Kinopoisk | **В процессе** | PR #25: точный IMDb ID и точное совпадение названия + года; результат всегда остаётся кандидатом для ручной проверки |
+| Разделить candidate crosswalk и verified crosswalk | **В процессе** | Кандидаты не попадают в verified mapping и не могут запускать Kinopoisk enrichment |
+| Добавить coverage audit | **В процессе** | Отдельно считает найденные кандидаты, подтверждённые связи, unmapped фильмы и конфликты |
+| Получить поисковые candidate exports для всех 1 000 фильмов | **Не в работе** | Следующий операционный этап после merge; только через разрешённый API-доступ |
+| Вручную проверить неоднозначные и конфликтующие связи | **Не в работе** | Не угадывать соответствия по одному названию |
+| Провести multi-source enrichment 1 000 фильмов | **Не в работе** | После достаточного verified coverage; соблюдать дневные квоты и права на каждую группу полей |
+| Объединить TMDB import и provider enrichment в единый orchestration pipeline | **Не в работе** | Сначала завершить matching, coverage audit и ограниченный staging experiment |
+
+**Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID; Kinopoisk enrichment допускается только по вручную проверенной паре TMDB ID ↔ Kinopoisk ID. Точный IMDb ID — сильное доказательство для candidate match, но в текущем процессе даже он не переводит запись в verified автоматически. Название и год используются для поиска кандидатов, но не для автоматического связывания. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
+
+**Ограничения:** candidate export — входные данные для локального matching engine, а не результат скрытого scraping. PR #25 не запускает live API-запросы, не меняет verified mapping, не пишет в production и не обходит права провайдеров. Текущая проверенная crosswalk содержит одну связь (TMDB 550 ↔ KP 361); фактическое Kinopoisk coverage для основной выборки 2010–2024 пока не установлено.
