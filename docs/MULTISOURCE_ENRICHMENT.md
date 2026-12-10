@@ -25,7 +25,9 @@ These flags are technical safeguards, not a legal determination. Do not enable t
 - Completed TMDB IDs are skipped on subsequent invocations.
 - Kinopoisk is called only for manually verified ID-crosswalk entries; title/year similarity never creates an automatic link.
 - Provider failures are isolated per provider. The checkpoint stores only the exception class, never exception text, URLs, credentials or response bodies.
-- The module does not automatically retry, sleep, or schedule calls. The orchestrator must apply the provider's current quota and backoff rules before enabling a live run.
+- Use `run_quota_aware_enrichment` to construct and apply the durable quota guards automatically. The lower-level `run_resumable_enrichment` remains available for tests and explicitly supplied fetchers.
+
+Quota exhaustion is not treated as a provider failure: that provider step is marked `quota_deferred`, checkpointed, and retried on a later invocation after the UTC daily budget resets. The returned report includes `quota_deferred_provider_calls` and uses status `quota_deferred` when no ordinary provider errors occurred but work was deferred.
 
 ## Deliberate boundary
 
