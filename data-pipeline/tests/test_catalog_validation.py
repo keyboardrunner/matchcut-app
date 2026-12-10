@@ -51,6 +51,11 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(report["original_language_distribution"], {"ko": 1, "en": 1})
         self.assertEqual(report["genre_distribution"], {"Drama": 2, "Thriller": 1})
         self.assertEqual(report["production_country_distribution"], {"South Korea": 1, "United States": 1})
+        self.assertEqual(report["diversity_metrics"]["unique_original_language_count"], 2)
+        self.assertEqual(report["diversity_metrics"]["unique_genre_count"], 2)
+        self.assertEqual(report["diversity_metrics"]["unique_production_country_count"], 2)
+        self.assertEqual(report["diversity_metrics"]["top_original_language_share"], 0.5)
+        self.assertEqual(report["diversity_metrics"]["us_involved_production_share"], 0.5)
 
     def test_duplicate_ids_fail(self):
         with tempfile.TemporaryDirectory() as directory:

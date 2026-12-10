@@ -93,6 +93,8 @@ jobs:
           summary.extend(f"- {genre}: {count}" for genre, count in report.get("genre_distribution", {}).items())
           summary.extend(["", "### Production-country coverage"])
           summary.extend(f"- {country}: {count}" for country, count in report.get("production_country_distribution", {}).items())
+          summary.extend(["", "### Diversity metrics"])
+          summary.extend(f"- {name}: {value}" for name, value in report.get("diversity_metrics", {}).items())
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
               output.write("\n".join(summary) + "\n")
           PY
