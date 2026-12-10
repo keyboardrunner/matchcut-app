@@ -33,7 +33,7 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Реализовать resumable policy-gated enrichment runner — атомарный checkpoint, возобновление, retry только упавшего провайдера, ручной verified ID-crosswalk для Kinopoisk. См. `docs/MULTISOURCE_ENRICHMENT.md`.
 - [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner. Live staging не запускался.
 - [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; workflow требует явных подтверждений MDBList ratings, Kinopoisk metadata и Kinopoisk ratings. **Live-запуск ещё не подтверждён.**
-- [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
+- [ ] Получить Kinopoisk search candidates для 1 000 фильмов — PR #26 добавляет bounded exporter и workflow; live-запуск и покрытие ещё не подтверждены.\n- [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
 - [ ] Реализовать интерфейс и полный сценарий Movie Night.
 - [ ] Подготовить production-инфраструктуру и выпустить MVP.
@@ -309,3 +309,16 @@ Recommendation Engine подбирает фильмы для конкретно�
 **Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID; Kinopoisk enrichment допускается только по вручную проверенной паре TMDB ID ↔ Kinopoisk ID. Точный IMDb ID — сильное доказательство для candidate match, но в текущем процессе даже он не переводит запись в verified автоматически. Название и год используются для поиска кандидатов, но не для автоматического связывания. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
 
 **Ограничения:** candidate export — входные данные для локального matching engine, а не результат скрытого scraping. PR #25 не запускает live API-запросы, не меняет verified mapping, не пишет в production и не обходит права провайдеров. Текущая проверенная crosswalk содержит одну связь (TMDB 550 ↔ KP 361); фактическое Kinopoisk coverage для основной выборки 2010–2024 пока не установлено.
+
+
+### 3.2. Kinopoisk candidate export
+
+| Задача | Статус | Комментарий |
+|---|---|---|
+| Реализовать API-backed поиск кандидатов Kinopoisk | **В процессе** | PR #26: keyword search через Kinopoisk Unofficial API; сохраняются только минимальные ID/title/year поля |
+| Добавить checkpoint, quota ledger и resume | **В процессе** | Лимит 50–100 фильмов на запуск, 450 запросов/день, 100 на запуск, spacing и bounded retry |
+| Подготовить ручной workflow и staging artifact | **В процессе** | Требует API token и отдельного подтверждения временного экспорта; артефакт хранится 7 дней |
+| Запустить экспорт для каталога из 1 000 фильмов | **Не в работе** | После merge и подтверждения, что API terms/permissions покрывают этот способ использования |
+| Выполнить offline matching и ручную проверку | **Не в работе** | Candidate output не является verified mapping |
+
+**Граница этапа:** exporter получает поисковые результаты и сохраняет только минимальные идентификаторы и названия. Он не подтверждает соответствия, не меняет verified crosswalk, не обогащает каталог метаданными, не обрабатывает отзывы и не пишет в production. При продолжении экспорта использовать тот же catalog run ID и передавать ID предыдущего workflow run для восстановления checkpoint и quota ledger.
