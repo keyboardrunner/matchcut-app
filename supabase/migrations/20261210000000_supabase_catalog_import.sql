@@ -2,7 +2,7 @@
 alter table public.movies
   add column if not exists keywords jsonb not null default '[]'::jsonb,
   add column if not exists directors jsonb not null default '[]'::jsonb,
-  add column if not exists cast jsonb not null default '[]'::jsonb,
+  add column if not exists cast_members jsonb not null default '[]'::jsonb,
   add column if not exists poster_path text,
   add column if not exists backdrop_path text,
   add column if not exists popularity numeric;
@@ -61,7 +61,7 @@ begin
       insert into public.movies (
         tmdb_id, title, original_title, release_date, release_year, runtime_minutes,
         original_language, production_countries, genres, synopsis,
-        keywords, directors, cast, poster_path, backdrop_path, popularity
+        keywords, directors, cast_members, poster_path, backdrop_path, popularity
       ) values (
         v_tmdb_id,
         v_record->>'title',
@@ -92,7 +92,7 @@ begin
         synopsis = coalesce(nullif(excluded.synopsis, ''), movies.synopsis),
         keywords = case when excluded.keywords <> '[]'::jsonb then excluded.keywords else movies.keywords end,
         directors = case when excluded.directors <> '[]'::jsonb then excluded.directors else movies.directors end,
-        cast = case when excluded.cast <> '[]'::jsonb then excluded.cast else movies.cast end,
+        cast_members = case when excluded.cast_members <> '[]'::jsonb then excluded.cast_members else movies.cast_members end,
         poster_path = coalesce(excluded.poster_path, movies.poster_path),
         backdrop_path = coalesce(excluded.backdrop_path, movies.backdrop_path),
         popularity = coalesce(excluded.popularity, movies.popularity),
