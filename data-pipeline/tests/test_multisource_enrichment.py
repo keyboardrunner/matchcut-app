@@ -8,6 +8,7 @@ from matchcut_data.multisource import ProviderPolicy, ProviderPolicyError
 from matchcut_data.multisource_enrichment import (
     load_verified_kinopoisk_mapping,
     run_resumable_enrichment,
+    run_quota_aware_enrichment,
 )
 
 
@@ -113,6 +114,43 @@ class ResumableEnrichmentTests(unittest.TestCase):
         kp_ok.assert_called_once_with(361, self.kp_policy)
         saved = json.loads(self.output.read_text(encoding="utf-8"))
         self.assertEqual(saved["films"]["550"]["status"], "completed")
+
+
+    def test_quota_aware_runner_defers_and_resumes_after_utc_day_rollover(self):
+        now = [1_800_000_000.0]
+        mdblist = Mock(return_value={"ratings": [{"source": "imdb", "value": "8.8", "votes": 200}]})
+        kp = Mock(return_value={
+            "kinopoiskId": 361, "nameRu": "Бойцовский клуб",
+            "ratingKinopoisk": 8.7, "ratingKinopoiskVoteCount": 100,
+        })
+        ledger = self.root / "quota.json"
+
+        first = run_quota_aware_enrichment(
+            self.catalog, self.output, self.mapping, ledger,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=2, mdblist_daily_limit=1, kinopoisk_daily_limit=1,
+            per_run_limit=10, min_interval_seconds=0,
+            mdblist_fetcher=mdblist, kinopoisk_fetcher=kp,
+            clock=lambda: now[0], sleep=lambda seconds: None,
+        )
+        self.assertEqual(first["status"], "quota_deferred")
+        self.assertEqual(first["quota_deferred_provider_calls"], 1)
+        self.assertEqual(mdblist.call_count, 1)
+        self.assertEqual(kp.call_count, 1)
+
+        now[0] += 86_400
+        second = run_quota_aware_enrichment(
+            self.catalog, self.output, self.mapping, ledger,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=2, mdblist_daily_limit=1, kinopoisk_daily_limit=1,
+            per_run_limit=10, min_interval_seconds=0,
+            mdblist_fetcher=mdblist, kinopoisk_fetcher=kp,
+            clock=lambda: now[0], sleep=lambda seconds: None,
+        )
+        self.assertEqual(second["status"], "completed")
+        self.assertEqual(second["quota_deferred_provider_calls"], 0)
+        self.assertEqual(mdblist.call_count, 2)
+        self.assertEqual(kp.call_count, 1)
 
 if __name__ == "__main__":
     unittest.main()
