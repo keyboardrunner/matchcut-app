@@ -45,6 +45,19 @@ class CrossSourceMatchingTests(unittest.TestCase):
         ])
         self.assertTrue(all(x["review_status"] == "ambiguous_conflict" for x in result["candidates"]))
 
+    def test_audit_excludes_conflicting_verified_pairs(self):
+        audit = build_cross_source_coverage_audit(
+            self.catalog,
+            {"candidates": []},
+            [
+                {"tmdb_id": 550, "kinopoisk_id": 361, "verified": True},
+                {"tmdb_id": 551, "kinopoisk_id": 361, "verified": True},
+            ],
+        )
+        self.assertEqual(audit["verified_tmdb_mapping_count"], 0)
+        self.assertEqual(audit["conflicting_verified_mapping_rows"], 2)
+        self.assertEqual(audit["kinopoisk_calls_eligible"], 0)
+
     def test_audit_never_counts_candidate_as_verified(self):
         candidates = build_candidate_crosswalk(self.catalog, [
             {"kinopoisk_id": 361, "imdb_id": "tt0137523"}
