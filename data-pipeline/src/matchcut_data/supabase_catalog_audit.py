@@ -14,7 +14,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-PAGE_SIZE = 1000
+# Keep requests below common Supabase/PostgREST max-rows limits.
+PAGE_SIZE = 250
 
 
 def fetch_table(url: str, key: str, table: str, columns: str) -> list[dict[str, Any]]:

@@ -33,7 +33,19 @@ class SupabaseCatalogAuditTests(unittest.TestCase):
         self.assertEqual(opener.call_count, 2)
         first_request = opener.call_args_list[0].args[0]
         self.assertEqual(first_request.get_method(), "GET")
-        self.assertEqual(first_request.get_header("Range"), "0-999")
+        self.assertEqual(first_request.get_header("Range"), "0-249")
+
+    def test_fetch_table_uses_multiple_bounded_pages_for_large_tables(self):
+        import matchcut_data.supabase_catalog_audit as audit
+        first_page = [{"id": i} for i in range(250)]
+        second_page = [{"id": 250}]
+        responses = [FakeResponse(first_page, "0-249/251"), FakeResponse(second_page, "250-250/251")]
+        with patch.object(audit, "urlopen", side_effect=responses) as opener:
+            rows = fetch_table("https://example.supabase.co", "secret", "movies", "id")
+        self.assertEqual(len(rows), 251)
+        self.assertEqual(opener.call_count, 2)
+        ranges = [call.args[0].get_header("Range") for call in opener.call_args_list]
+        self.assertEqual(ranges, ["0-249", "250-499"])
 
     def test_audit_reports_counts_and_passes_consistent_catalog(self):
         tables = {
