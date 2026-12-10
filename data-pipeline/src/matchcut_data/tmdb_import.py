@@ -140,6 +140,60 @@ def allocate_year_quotas(limit: int, from_year: int, to_year: int) -> dict[int, 
     return {year: base + (1 if index < remainder else 0) for index, year in enumerate(years)}
 
 
+# Rotating coverage targets. These are discovery lanes, not claims about
+# the real-world share of films in each language, genre, or country.
+TARGET_LANGUAGES = (
+    "ja", "ko", "fr", "es", "de", "it", "hi", "zh", "ru", "pt",
+    "tr", "ar", "pl", "sv", "da", "nl", "th", "id", "fa",
+)
+TARGET_GENRES = (
+    18, 35, 80, 27, 99, 16, 10749, 9648, 53, 36,
+    10402, 37, 10752, 14, 878, 10751, 12, 28,
+)
+TARGET_ORIGIN_COUNTRIES = (
+    "JP", "KR", "FR", "DE", "IT", "ES", "IN", "CN", "HK", "TW",
+    "BR", "MX", "AR", "GB", "CA", "AU", "SE", "DK", "NO", "PL",
+    "TR", "IR", "RU", "TH", "ID", "BE", "NL", "CH", "AT", "ZA",
+)
+
+
+def build_year_sampling_plan(year: int, quota: int, year_index: int) -> list[tuple[str, dict[str, str], int]]:
+    """Build deterministic per-year lanes for popularity and catalog diversity.
+
+    Every year keeps popularity/vote-count discovery, while the remaining slots
+    rotate through language, genre, and production-origin filters. Any lane
+    that cannot fill its allocation is followed by the other lanes and then
+    the broad popularity fallbacks in the importer.
+    """
+    if quota <= 0:
+        return []
+    popularity_quota = max(1, (quota * 2) // 5)
+    vote_quota = max(1, quota // 5)
+    diversity_slots = max(0, quota - popularity_quota - vote_quota)
+    allocations = {
+        "language": diversity_slots // 3,
+        "genre": diversity_slots // 3,
+        "country": diversity_slots // 3,
+    }
+    for offset in range(diversity_slots % 3):
+        allocations[("language", "genre", "country")[(year_index + offset) % 3]] += 1
+
+    language = TARGET_LANGUAGES[year_index % len(TARGET_LANGUAGES)]
+    genre = TARGET_GENRES[year_index % len(TARGET_GENRES)]
+    country = TARGET_ORIGIN_COUNTRIES[year_index % len(TARGET_ORIGIN_COUNTRIES)]
+    lanes: list[tuple[str, dict[str, str], int]] = [
+        ("popularity", {"sort_by": "popularity.desc"}, popularity_quota),
+        ("vote_count", {"sort_by": "vote_count.desc"}, vote_quota),
+    ]
+    if allocations["language"]:
+        lanes.append(("language", {"sort_by": "vote_count.desc", "with_original_language": language}, allocations["language"]))
+    if allocations["genre"]:
+        lanes.append(("genre", {"sort_by": "vote_count.desc", "with_genres": str(genre)}, allocations["genre"]))
+    if allocations["country"]:
+        lanes.append(("country", {"sort_by": "vote_count.desc", "with_origin_country": country}, allocations["country"]))
+    return lanes
+
+
 def load_year_counts(path: Path) -> dict[int, int]:
     """Count already staged records by release year for resumable imports."""
     counts: dict[int, int] = {}
@@ -201,37 +255,43 @@ def main() -> int:
         f"target total: {args.limit}; remaining: {remaining_target}; "
         f"year quotas: {year_quotas}."
     )
+    attempted_this_run: set[int] = set()
     try:
-        for year, year_quota in year_quotas.items():
+        for year_index, (year, year_quota) in enumerate(year_quotas.items()):
             if imported >= remaining_target:
                 break
-            already_in_year = year_counts.get(year, 0)
-            popularity_quota = (year_quota + 1) // 2
-            popularity_remaining = max(0, popularity_quota - min(already_in_year, popularity_quota))
-            passes = [
-                ("popularity.desc", popularity_remaining),
-                ("vote_count.desc", None),
-            ]
+            missing_for_year = max(0, year_quota - year_counts.get(year, 0))
+            if missing_for_year == 0:
+                continue
 
-            for sort_by, configured_target in passes:
-                if imported >= remaining_target:
+            plan = build_year_sampling_plan(year, missing_for_year, year_index)
+            # If targeted lanes overlap or are exhausted, broad passes get a
+            # chance to fill the remaining year quota.
+            plan.extend([
+                ("popularity_fallback", {"sort_by": "popularity.desc"}, missing_for_year),
+                ("vote_count_fallback", {"sort_by": "vote_count.desc"}, missing_for_year),
+            ])
+
+            for lane_name, lane_params, lane_quota in plan:
+                if imported >= remaining_target or year_counts.get(year, 0) >= year_quota:
                     break
-                if sort_by == "vote_count.desc":
-                    pass_target = max(0, year_quota - year_counts.get(year, 0))
-                else:
-                    pass_target = configured_target or 0
                 pass_added = 0
                 page = 1
 
-                while pass_added < pass_target and page <= args.max_pages_per_year:
+                while (
+                    pass_added < lane_quota
+                    and year_counts.get(year, 0) < year_quota
+                    and imported < remaining_target
+                    and page <= args.max_pages_per_year
+                ):
                     params: dict[str, Any] = {
                         "language": args.language,
                         "page": page,
-                        "sort_by": sort_by,
                         "include_adult": str(args.include_adult).lower(),
                         "include_video": "false",
                         "primary_release_date.gte": f"{year}-01-01",
                         "primary_release_date.lte": f"{year}-12-31",
+                        **lane_params,
                     }
                     if args.min_votes > 0:
                         params["vote_count.gte"] = args.min_votes
@@ -243,11 +303,24 @@ def main() -> int:
                         break
 
                     for candidate in results:
-                        if imported >= remaining_target or pass_added >= pass_target:
+                        if (
+                            imported >= remaining_target
+                            or pass_added >= lane_quota
+                            or year_counts.get(year, 0) >= year_quota
+                        ):
                             break
                         tmdb_id = candidate.get("id")
-                        if not isinstance(tmdb_id, int) or tmdb_id in seen:
+                        if (
+                            not isinstance(tmdb_id, int)
+                            or tmdb_id in seen
+                            or tmdb_id in attempted_this_run
+                        ):
                             continue
+                        candidate_date = candidate.get("release_date") or ""
+                        if not candidate_date.startswith(f"{year}-"):
+                            continue
+
+                        attempted_this_run.add(tmdb_id)
                         time.sleep(max(0.0, args.delay))
                         details = request_json(
                             f"/movie/{tmdb_id}",
@@ -255,8 +328,14 @@ def main() -> int:
                             token,
                         )
                         calls += 1
+                        movie = normalize_movie(candidate, details)
+                        # Keep year quotas based on the canonical detail record,
+                        # not just the Discover search result.
+                        if movie.get("release_year") != year:
+                            continue
+
                         append_jsonl(raw_details, {"tmdb_id": tmdb_id, "fetched_at": utc_now(), "response": details})
-                        append_jsonl(normalized_file, normalize_movie(candidate, details))
+                        append_jsonl(normalized_file, movie)
                         seen.add(tmdb_id)
                         imported += 1
                         pass_added += 1
@@ -266,7 +345,7 @@ def main() -> int:
                             print(
                                 f"Staged {len(seen)}/{args.limit}; "
                                 f"year {year}: {year_counts[year]}/{year_quota}; "
-                                f"this run added {imported}"
+                                f"last lane: {lane_name}; this run added {imported}"
                             )
                         time.sleep(max(0.0, args.delay))
 
@@ -275,8 +354,11 @@ def main() -> int:
                     page += 1
                     time.sleep(max(0.0, args.delay))
 
-                if year_counts.get(year, 0) >= year_quota:
-                    break
+            if year_counts.get(year, 0) < year_quota:
+                print(
+                    f"Warning: year {year} reached {year_counts.get(year, 0)}/"
+                    f"{year_quota}; available TMDB results may be exhausted."
+                )
         save_seen(state_file, seen)
     except KeyboardInterrupt:
         save_seen(state_file, seen)
