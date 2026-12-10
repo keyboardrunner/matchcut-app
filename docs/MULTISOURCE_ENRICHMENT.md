@@ -72,3 +72,19 @@ Recommended sequence:
 4. Run a small staging enrichment batch and inspect field coverage, attribution, missingness and provider statuses.
 5. Expand to the full catalog in quota-aware batches.
 6. Only after the staging audit, design the unified ingestion orchestration. Production persistence remains a separate reviewed step.
+
+
+## Kinopoisk search-candidate export (PR #26)
+
+The workflow `.github/workflows/kinopoisk-candidate-export.yml` and CLI `matchcut-kinopoisk-candidate-export` add a bounded API-backed candidate export step. It uses the Kinopoisk Unofficial API keyword-search endpoint and stores only minimal fields needed by the offline matcher: Kinopoisk ID, Russian/original title, year, optional IMDb ID, and the TMDB query hint. Descriptions, posters, review data and other provider payload fields are discarded.
+
+Operational safeguards:
+- Manual GitHub Actions dispatch only; requires `KINOPOISK_API_TOKEN`.
+- Explicit confirmation is required for API use and temporary staging of candidate identifiers/title/year.
+- Maximum 50 or 100 TMDB titles per invocation; durable quota ledger, request spacing, bounded retries and atomic checkpoint.
+- Resume by supplying the previous candidate-export run ID. The catalog run ID should remain the same when resuming.
+- Artifact retention is 7 days; no database or production writes.
+- Search results remain unverified candidates. Run `matchcut-cross-source-audit`, inspect coverage/conflicts and manually verify mappings before changing the verified crosswalk.
+- The configured search budget is 450 requests/day and 100 requests per invocation; it is intentionally conservative and may need adjustment against the API account's current limits.
+
+The workflow has been added in PR #26; it has not yet been run against the live API. API access and temporary candidate export must be covered by the applicable provider terms and permissions before dispatch.
