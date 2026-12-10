@@ -31,7 +31,8 @@ Matchcut — Web App для совместного выбора фильма в 
 - [ ] Подтвердить права хранения и LLM-обработки данных MDBList и Kinopoisk.
 - [x] Реализовать первый policy-gated слой MDBList/Kinopoisk adapters — изолированные API-клиенты, нормализация рейтингов с upstream attribution, fail-closed policy и unit-тесты; без записи данных. См. `docs/MULTISOURCE_ADAPTERS.md`.
 - [x] Реализовать resumable policy-gated enrichment runner — атомарный checkpoint, возобновление, retry только упавшего провайдера, ручной verified ID-crosswalk для Kinopoisk; без workflow и live-запусков. См. `docs/MULTISOURCE_ENRICHMENT.md`.
-- [ ] Добавить quota-aware orchestration/backoff и провести staging-эксперимент после подтверждения прав хранения.
+- [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner. Live staging не запускался.
+- [ ] Подготовить безопасный dry-run отчёт и конфигурацию ограниченного staging-эксперимента на 50–100 фильмах; live-запуск только после письменного подтверждения прав хранения и обработки.
 - [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
 - [ ] Реализовать интерфейс и полный сценарий Movie Night.
@@ -122,7 +123,8 @@ Matchcut — Web App для совместного выбора фильма в 
 | Проверить MDBList и Kinopoisk API | **Сделано** | Smoke test run 48545194070: 5/5 запросов HTTP 200; проверены lookup MDBList по TMDB/IMDb ID и поиск/карточка/отзывы Kinopoisk. Это только технический доступ, не разрешение на хранение или LLM-обработку |
 | Реализовать базовые multi-source adapters | **Сделано** | API-клиенты и нормализаторы добавлены; права на запись и LLM остаются закрытыми по умолчанию. См. `docs/MULTISOURCE_ADAPTERS.md` |
 | Реализовать resumable staging enrichment runner | **Сделано** | Локальный checkpoint и per-provider retry реализованы; live-запуск отключён до подтверждения прав. См. `docs/MULTISOURCE_ENRICHMENT.md` |
-| Добавить quota-aware orchestration и отчёт покрытия | **Не в работе** | Rate-limit/backoff, дневные квоты и отчёт до любого live-запуска |
+| Добавить quota-aware orchestration | **Сделано** | Durable UTC ledger, daily/per-run budgets, spacing, bounded retry и безопасная отложенная обработка исчерпанной квоты; live API не вызывались |
+| Подготовить dry-run отчёт и ограниченный staging experiment | **Не в работе** | 50–100 фильмов после письменного подтверждения прав хранения и обработки |
 | Реализовать JSONL validation и отчёт о качестве | **Сделано** | Проверяются обязательные поля, типы, диапазоны, уникальность и распределения |
 | Реализовать ручное локальное продвижение проверенного каталога | **Сделано** | Команда требует явного подтверждения; не публикует данные в production |
 | Сбалансировать выборку по годам | **Сделано** | |
