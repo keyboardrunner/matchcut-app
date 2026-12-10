@@ -31,6 +31,9 @@ declare
   v_updated integer := 0;
   v_skipped integer := 0;
   v_processed integer := 0;
+  v_inserted integer := 0;
+  v_updated integer := 0;
+  v_was_inserted boolean;
   v_error text;
 begin
   if jsonb_typeof(p_records) <> 'array' or jsonb_array_length(p_records) = 0 then
@@ -158,17 +161,22 @@ begin
       end if;
 
       v_processed := v_processed + 1;
+      if v_was_inserted then
+        v_inserted := v_inserted + 1;
+      else
+        v_updated := v_updated + 1;
+      end if;
     end loop;
 
     update public.movie_import_jobs set
-      status = 'completed', inserted_count = v_processed,
-      completed_at = now()
+      status = 'completed', inserted_count = v_inserted,
+      updated_count = v_updated, completed_at = now()
     where id = v_job_id;
 
     return jsonb_build_object(
       'status', 'completed', 'job_id', v_job_id,
-      'processed_count', v_processed, 'inserted_count', v_processed,
-      'updated_count', 0, 'skipped_count', v_skipped, 'failed_count', 0
+      'processed_count', v_processed, 'inserted_count', v_inserted,
+      'updated_count', v_updated, 'skipped_count', v_skipped, 'failed_count', 0
     );
   exception when others then
     get stacked diagnostics v_error = message_text;
