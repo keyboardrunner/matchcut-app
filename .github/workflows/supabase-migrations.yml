@@ -4,13 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Dry-run previews pending migrations; apply changes the remote database
+        description: Dry-run previews migrations; apply changes the database; verify checks the live schema read-only
         required: true
         default: dry-run
         type: choice
         options:
           - dry-run
           - apply
+          - verify
 
 permissions:
   contents: read
@@ -66,3 +67,57 @@ jobs:
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Dump remote public schema (read-only)
+        if: inputs.mode == 'verify'
+        env:
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db dump --remote --schema public --file /tmp/matchcut-public-schema.sql --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Verify catalog tables and RLS
+        if: inputs.mode == 'verify'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          sql = Path("/tmp/matchcut-public-schema.sql").read_text()
+          tables = (
+              "movies",
+              "movie_external_ids",
+              "movie_ratings",
+              "movie_source_evidence",
+              "movie_dna",
+              "movie_dna_versions",
+              "movie_import_jobs",
+          )
+
+          missing_tables = [
+              name for name in tables
+              if not re.search(
+                  rf"CREATE TABLE public\.{re.escape(name)}\s*\(",
+                  sql,
+                  re.IGNORECASE,
+              )
+          ]
+          rls_disabled = [
+              name for name in tables
+              if not re.search(
+                  rf"ALTER TABLE public\.{re.escape(name)} ENABLE ROW LEVEL SECURITY;",
+                  sql,
+                  re.IGNORECASE,
+              )
+          ]
+
+          print(f"Expected catalog tables: {len(tables)}")
+          print(f"Found catalog tables: {len(tables) - len(missing_tables)}")
+          print(f"Tables with RLS enabled: {len(tables) - len(rls_disabled)}")
+          if missing_tables:
+              print("Missing tables: " + ", ".join(missing_tables))
+          if rls_disabled:
+              print("Tables without RLS: " + ", ".join(rls_disabled))
+          if missing_tables or rls_disabled:
+              sys.exit(1)
+          print("Supabase catalog schema verification passed.")
+          PY
