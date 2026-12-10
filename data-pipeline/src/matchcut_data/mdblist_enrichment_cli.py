@@ -16,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--limit", type=int, choices=(50, 100), default=100)
+    parser.add_argument("--limit", type=int, choices=(50, 100, 200, 300, 400), default=100)
     return parser
 
 
@@ -30,7 +30,7 @@ def main() -> int:
         result = run_mdblist_enrichment(
             args.catalog, args.checkpoint, args.ledger,
             policy=policy, limit=args.limit, daily_limit=900,
-            per_run_limit=100, min_interval_seconds=1.0, max_retries=3,
+            per_run_limit=args.limit, min_interval_seconds=1.0, max_retries=3,
         )
         report = {
             "schema_version": 1, **result,
