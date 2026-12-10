@@ -33,7 +33,7 @@ class SupabaseCatalogAuditTests(unittest.TestCase):
         self.assertEqual(opener.call_count, 2)
         first_request = opener.call_args_list[0].args[0]
         self.assertEqual(first_request.get_method(), "GET")
-        self.assertEqual(first_request.get_header("Range"), "1-1000")
+        self.assertEqual(first_request.get_header("Range"), "0-999")
 
     def test_audit_reports_counts_and_passes_consistent_catalog(self):
         tables = {
