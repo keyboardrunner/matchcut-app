@@ -1,59 +1,74 @@
-# Resumable multi-source enrichment job
+# Resumable multi-source enrichment and cross-source matching
 
-## Purpose
+## Architecture
 
-This module adds the controlled staging-job layer on top of the provider adapters. It is not connected to a CLI, GitHub Actions workflow, production database, or Movie DNA generator.
+TMDB is the canonical movie catalog and identity anchor. MDBList and Kinopoisk enrich TMDB records; they are not imported as independent catalogs.
 
-## Inputs
+- MDBList lookups use exact TMDB IDs.
+- Kinopoisk lookups require an explicitly verified TMDB ↔ Kinopoisk ID pair.
+- Ratings remain source-attributed observations. Do not average unrelated provider ratings into a universal score.
+- Candidate matches and verified mappings are separate artifacts. Candidate output never drives enrichment.
+- No review text, review authors, review aggregates, LLM processing or redistribution is included in the current enrichment scope.
 
-- A reviewed TMDB catalog JSONL file containing exact positive TMDB IDs.
-- A separate JSONL crosswalk with tmdb_id, kinopoisk_id, and verified=true. Unverified rows are ignored. Conflicting verified mappings fail validation.
-- Explicit ProviderPolicy objects supplied by the caller.
+## Resumable staging enrichment
 
-## Permissions
+The runner in matchcut_data.multisource_enrichment supports atomic checkpoints, provider-isolated retries and durable quota guards. It processes only explicitly approved field groups:
 
-The job refuses to start unless both API access flags are enabled and the relevant storage permissions are explicitly true:
 - MDBList: ratings.
 - Kinopoisk: metadata and ratings.
 
-These flags are technical safeguards, not a legal determination. Do not enable them until written permission for the relevant field groups and upstream rights has been confirmed. Review text, author data, review aggregates, LLM processing and redistribution are not used by this job.
+The policy flags are technical safeguards, not a legal determination. Enable them only when written permission covers the relevant field groups and applicable upstream rights.
 
-## Checkpoint and quota behavior
+Kinopoisk is called only for IDs loaded from data/mappings/tmdb_kinopoisk_verified.jsonl where verified=true. Unverified rows are ignored. The current committed crosswalk contains only TMDB 550 ↔ Kinopoisk 361 (Fight Club), so the current pilot cannot test broad Kinopoisk coverage across the 2010–2024 catalog.
 
-- Processes at most limit not-yet-completed films per invocation (default 100).
-- Atomically rewrites a local JSON checkpoint after each film.
-- Completed TMDB IDs are skipped on subsequent invocations.
-- Kinopoisk is called only for manually verified ID-crosswalk entries; title/year similarity never creates an automatic link.
-- Provider failures are isolated per provider. The checkpoint stores only the exception class, never exception text, URLs, credentials or response bodies.
-- Use `run_quota_aware_enrichment` to construct and apply the durable quota guards automatically. The lower-level `run_resumable_enrichment` remains available for tests and explicitly supplied fetchers.
+## Manual GitHub Actions workflow
 
-Quota exhaustion is not treated as a provider failure: that provider step is marked `quota_deferred`, checkpointed, and retried on a later invocation after the UTC daily budget resets. The returned report includes `quota_deferred_provider_calls` and uses status `quota_deferred` when no ordinary provider errors occurred but work was deferred.
+The workflow .github/workflows/multisource-staging-enrichment.yml was added in merged PR #24. It downloads a reviewed TMDB catalog artifact and runs matchcut-enrich-multisource for 50 or 100 films. It requires the repository secrets MDBLIST_API_KEY and KINOPOISK_API_TOKEN, plus separate confirmations for MDBList ratings, Kinopoisk metadata and Kinopoisk ratings.
 
-## Deliberate boundary
+The pilot prioritizes verified mappings. It appends a minimal Fight Club fixture to the working input because the 1999 title is outside the 2010–2024 baseline; the original TMDB artifact is not modified. The workflow uploads the checkpoint, quota ledger and report as a short-lived staging artifact. It does not write to Supabase or production.
 
-This is staging-only local output. No workflow, scheduled job, production write, catalog promotion, or Movie DNA generation is added. A 50–100 film live experiment remains blocked until rights review and quota scheduling are complete.
+**Status:** workflow merged; a successful live run has not yet been confirmed.
 
+## Cross-source candidate matching
 
-## Bounded live staging workflow
+The matchcut-cross-source-audit CLI and matchcut_data.cross_source_matching module accept:
+- TMDB catalog JSONL;
+- an operator-supplied Kinopoisk search-candidate JSONL export;
+- the existing verified mapping JSONL.
 
-The manual GitHub Actions workflow `.github/workflows/multisource-staging-enrichment.yml`
-downloads a reviewed TMDB catalog artifact from a prior successful import and
-runs the CLI `matchcut-enrich-multisource` for 50 or 100 films. It requires the
-repository secrets `MDBLIST_API_KEY` and `KINOPOISK_API_TOKEN`, plus three
-separate workflow confirmations for MDBList ratings, Kinopoisk metadata, and
-Kinopoisk ratings. The confirmations must only be selected when the written
-approval actually covers the corresponding persistent field group.
+Example:
 
-The pilot prioritizes films with a verified mapping. The initial committed
-crosswalk contains TMDB 550 ↔ Kinopoisk 361, cross-checked through IMDb ID
-`tt0137523`. Since the baseline catalog covers 2010–2024 and does not contain
-this 1999 title, the workflow appends a minimal Fight Club fixture to the
-working input (not to the original TMDB artifact), guaranteeing one verified
-Kinopoisk request in the first pilot. All other Kinopoisk IDs remain unmapped
-until individually verified.
+```bash
+matchcut-cross-source-audit \
+  --catalog catalog.jsonl \
+  --candidates kinopoisk-candidates.jsonl \
+  --verified-mapping data/mappings/tmdb_kinopoisk_verified.jsonl \
+  --output kinopoisk-candidates-matched.json \
+  --audit cross-source-coverage.json
+```
 
-The workflow uploads only the checkpoint, quota ledger, and report as a
-7-day staging artifact. It does not write to Supabase or production. The
-workflow excludes review text, review authors, review aggregates, LLM
-processing, and redistribution. The report separates provider statuses,
-failures, quota deferrals, and the explicit field scope.
+Candidate input fields may include kinopoisk_id, imdb_id, title_ru, title_original, title and year. The engine uses:
+1. exact IMDb ID match when both records contain the same valid IMDb ID and the match is unique;
+2. exact normalized title + year match as a weaker candidate.
+
+Every output candidate has verified=false and review_status=needs_manual_verification. Duplicate/conflicting TMDB or Kinopoisk IDs are flagged as ambiguous_conflict; ambiguous title/year matches are rejected. The output contains identifiers and match evidence only, not copied provider descriptions or review content.
+
+The audit separately reports catalog size, candidate coverage, verified mapping coverage, unmapped titles and the number of Kinopoisk calls currently eligible. A candidate is never counted as a verified mapping.
+
+This is an offline matching and audit tool. It does not scrape, call provider APIs, auto-approve mappings, modify the verified crosswalk or write to production.
+
+## Quotas, checkpoints and operational sequence
+
+- Keep per-provider daily budgets below published limits and leave headroom for retries.
+- Kinopoisk's current configured daily budget is 450 requests; a 1,000-film enrichment therefore cannot be assumed to complete in one day.
+- MDBList's configured daily budget is 900 requests, intentionally below the documented 1,000/day ceiling.
+- Quota exhaustion is checkpointed as quota_deferred; resume after the UTC daily reset.
+- Provider errors store only the exception class, not exception text, URLs, credentials or response bodies.
+
+Recommended sequence:
+1. Export candidate results using an approved Kinopoisk API path for the 1,000 TMDB films.
+2. Run offline candidate matching and inspect the coverage audit.
+3. Manually verify exact IDs and resolve all conflicts; write only approved pairs to the verified crosswalk.
+4. Run a small staging enrichment batch and inspect field coverage, attribution, missingness and provider statuses.
+5. Expand to the full catalog in quota-aware batches.
+6. Only after the staging audit, design the unified ingestion orchestration. Production persistence remains a separate reviewed step.
