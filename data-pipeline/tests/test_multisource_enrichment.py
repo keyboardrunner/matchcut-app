@@ -1,0 +1,92 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from matchcut_data.multisource import ProviderPolicy, ProviderPolicyError
+from matchcut_data.multisource_enrichment import (
+    load_verified_kinopoisk_mapping,
+    run_resumable_enrichment,
+)
+
+
+class ResumableEnrichmentTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.catalog = self.root / "catalog.jsonl"
+        self.mapping = self.root / "mapping.jsonl"
+        self.output = self.root / "enrichment.json"
+        self.catalog.write_text(
+            '{"tmdb_id":550,"title":"Fight Club"}\n'
+            '{"tmdb_id":551,"title":"Another film"}\n',
+            encoding="utf-8",
+        )
+        self.mapping.write_text(
+            '{"tmdb_id":550,"kinopoisk_id":361,"verified":true}\n'
+            '{"tmdb_id":551,"kinopoisk_id":999,"verified":false}\n',
+            encoding="utf-8",
+        )
+        self.mdblist_policy = ProviderPolicy(api_access_enabled=True, can_store_ratings=True)
+        self.kp_policy = ProviderPolicy(api_access_enabled=True, can_store_metadata=True, can_store_ratings=True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_mapping_ignores_unverified_pairs(self):
+        self.assertEqual(load_verified_kinopoisk_mapping(self.mapping), {550: 361})
+
+    def test_job_requires_explicit_provider_and_storage_permissions(self):
+        with self.assertRaises(ProviderPolicyError):
+            run_resumable_enrichment(
+                self.catalog, self.output, self.mapping,
+                mdblist_policy=ProviderPolicy(),
+                kinopoisk_policy=self.kp_policy,
+            )
+        self.assertFalse(self.output.exists())
+
+    def test_job_writes_source_attributed_snapshots_and_resumes(self):
+        mdblist = Mock(return_value={"ratings": [{"source": "imdb", "value": "8.8", "votes": 200}]})
+        kp = Mock(return_value={
+            "kinopoiskId": 361, "imdbId": "tt0137523", "nameRu": "Бойцовский клуб",
+            "ratingKinopoisk": 8.7, "ratingKinopoiskVoteCount": 100,
+            "ratingImdb": 8.8, "ratingImdbVoteCount": 200,
+        })
+        first = run_resumable_enrichment(
+            self.catalog, self.output, self.mapping,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=1, mdblist_fetcher=mdblist, kinopoisk_fetcher=kp,
+        )
+        self.assertEqual(first["processed_this_run"], 1)
+        saved = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(saved["films"]["550"]["providers"]["mdblist"]["ratings"][0]["provider"], "imdb")
+        self.assertEqual(saved["films"]["550"]["providers"]["kinopoisk"]["snapshot"]["ratings"][0]["provider"], "kinopoisk")
+
+        second = run_resumable_enrichment(
+            self.catalog, self.output, self.mapping,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=1, mdblist_fetcher=mdblist, kinopoisk_fetcher=kp,
+        )
+        self.assertEqual(second["processed_this_run"], 1)
+        mdblist.assert_any_call(550, self.mdblist_policy)
+        mdblist.assert_any_call(551, self.mdblist_policy)
+        self.assertEqual(second["checkpointed_films"], 2)
+
+    def test_failed_provider_call_does_not_store_exception_text(self):
+        def fail(*args):
+            raise RuntimeError("secret token or provider payload must not leak")
+        result = run_resumable_enrichment(
+            self.catalog, self.output, self.mapping,
+            mdblist_policy=self.mdblist_policy, kinopoisk_policy=self.kp_policy,
+            limit=1, mdblist_fetcher=fail, kinopoisk_fetcher=fail,
+        )
+        saved_text = self.output.read_text(encoding="utf-8")
+        saved = json.loads(saved_text)
+        self.assertEqual(result["failed_provider_calls"], 2)
+        self.assertNotIn("secret token", saved_text)
+        self.assertEqual(saved["films"]["550"]["providers"]["mdblist"]["error_type"], "RuntimeError")
+
+
+if __name__ == "__main__":
+    unittest.main()
