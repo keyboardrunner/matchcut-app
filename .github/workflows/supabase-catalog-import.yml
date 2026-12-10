@@ -44,7 +44,7 @@ jobs:
         with:
           name: matchcut-tmdb-catalog-${{ inputs.source_run_id }}
           run-id: ${{ inputs.source_run_id }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
           path: import-source
       - name: Install pipeline
         working-directory: data-pipeline
