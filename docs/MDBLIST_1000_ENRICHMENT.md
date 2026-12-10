@@ -30,7 +30,6 @@ Set:
 - catalog_run_id = 48523488314
 - resume_run_id = (empty)
 - limit = 100
-- confirm_mdblist_ratings_storage = true
 
 For each continuation, use the same catalog run ID and the immediately previous workflow run ID as resume_run_id.
 
