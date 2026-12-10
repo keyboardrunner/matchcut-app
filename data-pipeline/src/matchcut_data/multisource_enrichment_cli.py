@@ -50,7 +50,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--limit", type=int, choices=(50, 100), default=50)
+    parser.add_argument("--limit", type=int, choices=(1, 50, 100), default=50)
     parser.add_argument("--confirm-mdblist-ratings-storage", action="store_true")
     parser.add_argument("--confirm-kinopoisk-metadata-storage", action="store_true")
     parser.add_argument("--confirm-kinopoisk-ratings-storage", action="store_true")
@@ -136,8 +136,13 @@ def main() -> int:
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if result["status"] in ("completed", "quota_deferred") else 1
+    except ValueError as exc:
+        # ValueError messages here come from local input/checkpoint/quota validation.
+        # Provider exceptions are handled inside the runner without exposing payloads.
+        print(f"Enrichment failed: ValueError: {exc}", file=sys.stderr)
+        return 1
     except Exception as exc:
-        # Keep logs free of provider URLs, credentials, and response bodies.
+        # Keep unexpected exception details and provider URLs/credentials out of logs.
         print(f"Enrichment failed: {type(exc).__name__}.", file=sys.stderr)
         return 1
     finally:
