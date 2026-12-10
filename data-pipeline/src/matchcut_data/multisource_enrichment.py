@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+from matchcut_data.quota import QuotaAwareFetcher, QuotaExceededError
 from matchcut_data.multisource import (
     ProviderPolicy,
     fetch_kinopoisk_film,
@@ -95,6 +96,7 @@ def run_resumable_enrichment(
 
     processed_this_run = 0
     failed = 0
+    quota_deferred = 0
     skipped = 0
     terminal = {"completed", "no_rating_observations", "no_verified_id_mapping"}
     for movie in catalog:
@@ -117,6 +119,9 @@ def run_resumable_enrichment(
                     "status": "completed" if ratings else "no_rating_observations",
                     "ratings": ratings,
                 }
+            except QuotaExceededError:
+                quota_deferred += 1
+                providers["mdblist"] = {"status": "quota_deferred"}
             except Exception as exc:
                 failed += 1
                 providers["mdblist"] = {"status": "failed", "error_type": type(exc).__name__}
@@ -132,6 +137,9 @@ def run_resumable_enrichment(
                 payload = kinopoisk_fetcher(kp_id, kinopoisk_policy)
                 snapshot = normalize_kinopoisk_snapshot(payload)
                 providers["kinopoisk"] = {"status": "completed", "snapshot": snapshot}
+            except QuotaExceededError:
+                quota_deferred += 1
+                providers["kinopoisk"] = {"status": "quota_deferred"}
             except Exception as exc:
                 failed += 1
                 providers["kinopoisk"] = {"status": "failed", "error_type": type(exc).__name__}
@@ -146,12 +154,70 @@ def run_resumable_enrichment(
 
     completed = sum(1 for value in state["films"].values() if value.get("status") == "completed")
     return {
-        "status": "completed_with_errors" if failed else "completed",
+        "status": "completed_with_errors" if failed else ("quota_deferred" if quota_deferred else "completed"),
         "catalog_rows": len(catalog),
         "processed_this_run": processed_this_run,
         "checkpointed_films": len(state["films"]),
         "completed_films": completed,
         "failed_provider_calls": failed,
+        "quota_deferred_provider_calls": quota_deferred,
         "skipped_invalid_rows": skipped,
         "output": str(output_path),
     }
+
+
+def run_quota_aware_enrichment(
+    catalog_path: Path,
+    output_path: Path,
+    mapping_path: Path,
+    ledger_path: Path,
+    *,
+    mdblist_policy: ProviderPolicy,
+    kinopoisk_policy: ProviderPolicy,
+    limit: int = 100,
+    mdblist_daily_limit: int = 900,
+    kinopoisk_daily_limit: int = 450,
+    per_run_limit: int = 100,
+    min_interval_seconds: float = 1.0,
+    max_retries: int = 3,
+    base_backoff_seconds: float = 2.0,
+    mdblist_fetcher: Callable[..., dict[str, Any]] = fetch_mdblist_by_tmdb_id,
+    kinopoisk_fetcher: Callable[..., dict[str, Any]] = fetch_kinopoisk_film,
+    clock: Callable[[], float] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    """Run resumable enrichment with durable per-provider request budgets."""
+    wrapper_options: dict[str, Any] = {
+        "ledger_path": ledger_path,
+        "per_run_limit": per_run_limit,
+        "min_interval_seconds": min_interval_seconds,
+        "max_retries": max_retries,
+        "base_backoff_seconds": base_backoff_seconds,
+    }
+    if clock is not None:
+        wrapper_options["clock"] = clock
+    if sleep is not None:
+        wrapper_options["sleep"] = sleep
+
+    mdblist_guard = QuotaAwareFetcher(
+        mdblist_fetcher,
+        provider="mdblist",
+        daily_limit=mdblist_daily_limit,
+        **wrapper_options,
+    )
+    kinopoisk_guard = QuotaAwareFetcher(
+        kinopoisk_fetcher,
+        provider="kinopoisk",
+        daily_limit=kinopoisk_daily_limit,
+        **wrapper_options,
+    )
+    return run_resumable_enrichment(
+        catalog_path,
+        output_path,
+        mapping_path,
+        mdblist_policy=mdblist_policy,
+        kinopoisk_policy=kinopoisk_policy,
+        limit=limit,
+        mdblist_fetcher=mdblist_guard,
+        kinopoisk_fetcher=kinopoisk_guard,
+    )
