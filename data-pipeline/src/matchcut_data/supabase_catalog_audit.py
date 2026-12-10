@@ -23,13 +23,11 @@ def fetch_table(url: str, key: str, table: str, columns: str) -> list[dict[str, 
     offset = 0
     total: int | None = None
     while total is None or offset < total:
-        endpoint = f"{url.rstrip('/')}/rest/v1/{table}?select={columns}&limit={PAGE_SIZE}"
+        endpoint = f"{url.rstrip('/')}/rest/v1/{table}?select={columns}&limit={PAGE_SIZE}&offset={offset}"
         request = Request(endpoint, headers={
             "apikey": key,
             "Authorization": f"Bearer {key}",
             "Accept": "application/json",
-            "Range-Unit": "items",
-            "Range": f"{offset}-{offset + PAGE_SIZE - 1}",
             "Prefer": "count=exact",
             "User-Agent": "MatchcutSupabaseReadOnlyAudit/1.0",
         })
@@ -38,7 +36,11 @@ def fetch_table(url: str, key: str, table: str, columns: str) -> list[dict[str, 
                 payload = json.loads(response.read().decode("utf-8"))
                 content_range = response.headers.get("Content-Range", "")
         except HTTPError as exc:
-            raise RuntimeError(f"Supabase read failed for {table}: HTTP {exc.code}") from exc
+            body = exc.read().decode("utf-8", errors="replace")[:1000]
+            details = f"HTTP {exc.code}"
+            if body:
+                details += f" — {body}"
+            raise RuntimeError(f"Supabase read failed for {table}: {details}") from exc
         except (URLError, TimeoutError) as exc:
             raise RuntimeError(f"Supabase read failed for {table}: {type(exc).__name__}") from exc
         if not isinstance(payload, list):
