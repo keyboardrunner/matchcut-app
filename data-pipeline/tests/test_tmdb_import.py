@@ -89,16 +89,43 @@ class StratifiedSamplingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             allocate_year_quotas(100, 2024, 2010)
 
-    def test_diversity_sampling_plan_uses_all_dimensions_for_normal_year_quota(self):
+    def test_diversity_sampling_plan_uses_all_dimensions_for_small_year_quota(self):
         plan = build_year_sampling_plan(2010, 6, 0)
         self.assertEqual(sum(quota for _, _, quota in plan), 6)
         self.assertEqual({name for name, _, _ in plan}, {
             "popularity", "vote_count", "language", "genre", "country",
         })
-        params = {name: filters for name, filters, _ in plan}
-        self.assertIn("with_original_language", params["language"])
-        self.assertIn("with_genres", params["genre"])
-        self.assertIn("with_origin_country", params["country"])
+        filters = [params for _, params, _ in plan]
+        self.assertTrue(any("with_original_language" in item for item in filters))
+        self.assertTrue(any("with_genres" in item for item in filters))
+        self.assertTrue(any("with_origin_country" in item for item in filters))
+
+    def test_large_year_quota_spreads_each_dimension_across_multiple_targets(self):
+        plan = build_year_sampling_plan(2020, 333, 10)
+        self.assertEqual(sum(quota for _, _, quota in plan), 333)
+        for dimension, filter_name, expected_min in (
+            ("language", "with_original_language", 2),
+            ("genre", "with_genres", 3),
+            ("country", "with_origin_country", 3),
+        ):
+            dimension_lanes = [(params, amount) for name, params, amount in plan if name == dimension]
+            self.assertGreaterEqual(len(dimension_lanes), expected_min)
+            self.assertTrue(all(filter_name in params and amount > 0 for params, amount in dimension_lanes))
+
+    def test_rotating_targets_cover_more_than_one_target_over_years(self):
+        plans = [build_year_sampling_plan(2010 + index, 333, index) for index in range(15)]
+        genres = {
+            params["with_genres"]
+            for plan in plans for name, params, _ in plan
+            if name == "genre"
+        }
+        languages = {
+            params["with_original_language"]
+            for plan in plans for name, params, _ in plan
+            if name == "language"
+        }
+        self.assertGreaterEqual(len(genres), 18)
+        self.assertGreaterEqual(len(languages), 19)
 
     def test_diversity_sampling_plan_never_exceeds_small_year_quota(self):
         for quota in range(1, 8):
