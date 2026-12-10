@@ -76,6 +76,29 @@ jobs:
           fi
           mkdir -p data-pipeline/data/input
           cp "$SOURCE_FILE" data-pipeline/data/input/movies.jsonl
+          # The verified 1999 crosswalk target is outside the 2010–2024 baseline sample.
+          # Add it explicitly so the first pilot exercises both providers.
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          catalog = Path("data-pipeline/data/input/movies.jsonl")
+          fixture = Path("data-pipeline/samples/fight-club-pilot.jsonl")
+          existing = {
+              json.loads(line)["tmdb_id"]
+              for line in catalog.read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          }
+          additions = []
+          for line in fixture.read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              row = json.loads(line)
+              if row["tmdb_id"] not in existing:
+                  additions.append(line)
+                  existing.add(row["tmdb_id"])
+          if additions:
+              with catalog.open("a", encoding="utf-8") as output:
+                  output.write("\\n".join(additions) + "\\n")
 
       - name: Set up Python
         uses: actions/setup-python@v5
