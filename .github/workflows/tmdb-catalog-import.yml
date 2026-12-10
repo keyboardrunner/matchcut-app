@@ -3,6 +3,10 @@ name: TMDB catalog staging import
 on:
   workflow_dispatch:
     inputs:
+      movie_ids:
+        description: Optional exact TMDB movie IDs, comma-separated; bypasses year sampling
+        required: false
+        type: string
       limit:
         description: Total films, evenly allocated across each release year
         required: true
@@ -47,16 +51,29 @@ jobs:
       - name: Import TMDB catalog
         env:
           TMDB_API_READ_ACCESS_TOKEN: ${{ secrets.TMDB_API_READ_ACCESS_TOKEN }}
+          MOVIE_IDS: ${{ inputs.movie_ids }}
+          LIMIT: ${{ inputs.limit }}
+          FROM_YEAR: ${{ inputs.from_year }}
+          TO_YEAR: ${{ inputs.to_year }}
+          MIN_VOTES: ${{ inputs.min_votes }}
         run: |
           if [ -z "$TMDB_API_READ_ACCESS_TOKEN" ]; then
             echo "Repository secret TMDB_API_READ_ACCESS_TOKEN is missing."
             exit 1
           fi
-          matchcut-tmdb-import \
-            --limit "${{ inputs.limit }}" \
-            --from-year "${{ inputs.from_year }}" \
-            --to-year "${{ inputs.to_year }}" \
-            --min-votes "${{ inputs.min_votes }}"
+          if [ -n "$MOVIE_IDS" ]; then
+            if ! [[ "$MOVIE_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+              echo "movie_ids must be comma-separated positive integers."
+              exit 1
+            fi
+            matchcut-tmdb-import --movie-ids "$MOVIE_IDS"
+          else
+            matchcut-tmdb-import \\
+              --limit "$LIMIT" \\
+              --from-year "$FROM_YEAR" \\
+              --to-year "$TO_YEAR" \\
+              --min-votes "$MIN_VOTES"
+          fi
 
       - name: Validate normalized staging catalog
         if: success()
