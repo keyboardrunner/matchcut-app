@@ -79,7 +79,7 @@ class QuotaAwareFetcher:
     @staticmethod
     def _retry_delay(exc: Exception, attempt: int, base: float) -> float | None:
         status = getattr(exc, "status_code", None)
-        retryable = status == 429 or (isinstance(status, int) and 500 <= status <= 599)
+        retryable = bool(getattr(exc, "retryable", False)) or status == 429 or (isinstance(status, int) and 500 <= status <= 599)
         retry_after = getattr(exc, "retry_after_seconds", None)
         if isinstance(exc, (TimeoutError, ConnectionError)):
             retryable = True
