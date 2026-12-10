@@ -36,7 +36,7 @@ def _norm_title(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = unicodedata.normalize("NFKC", value).casefold()
-    return " ".join(re.findall(r"[\\w]+", value, flags=re.UNICODE))
+    return " ".join(re.findall(r"[\w]+", value, flags=re.UNICODE))
 
 
 def _year(row: dict[str, Any]) -> int | None:
@@ -55,7 +55,7 @@ def _imdb_id(row: dict[str, Any]) -> str:
     if not isinstance(value, str):
         return ""
     value = value.strip().lower()
-    return value if re.fullmatch(r"tt\\d{7,10}", value) else ""
+    return value if re.fullmatch(r"tt\d{7,10}", value) else ""
 
 
 def _positive_id(value: Any) -> int | None:
@@ -216,8 +216,8 @@ def main() -> int:
         audit = build_cross_source_coverage_audit(catalog, crosswalk, verified_rows)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.audit.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(crosswalk, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
-        args.audit.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        args.output.write_text(json.dumps(crosswalk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        args.audit.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"candidate_count": crosswalk["candidate_count"], "coverage": audit}, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError) as exc:
