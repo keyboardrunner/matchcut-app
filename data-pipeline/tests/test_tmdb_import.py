@@ -10,6 +10,8 @@ from matchcut_data.tmdb_import import (
     load_seen,
     load_year_counts,
     normalize_movie,
+    parse_movie_ids,
+    import_movies_by_ids,
     save_seen,
 )
 
@@ -69,6 +71,52 @@ class NormalizeMovieTests(unittest.TestCase):
             save_seen(path, {3, 1, 2})
             self.assertEqual(path.read_text(encoding="utf-8").splitlines(), ["1", "2", "3"])
             self.assertEqual(load_seen(path), {1, 2, 3})
+
+
+class ExactIdImportTests(unittest.TestCase):
+    def test_parse_movie_ids_deduplicates_and_preserves_order(self):
+        self.assertEqual(parse_movie_ids("335984,8363,335984,244786"), [335984, 8363, 244786])
+        self.assertIsNone(parse_movie_ids(None))
+        self.assertIsNone(parse_movie_ids("  "))
+
+    def test_parse_movie_ids_rejects_invalid_values(self):
+        from argparse import ArgumentTypeError
+        with self.assertRaises(ArgumentTypeError):
+            parse_movie_ids("335984,not-an-id")
+        with self.assertRaises(ArgumentTypeError):
+            parse_movie_ids("0")
+
+    def test_exact_id_import_fetches_details_and_skips_seen_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw, normalized, state = root / "raw.jsonl", root / "movies.jsonl", root / "seen.txt"
+            save_seen(state, {335984})
+            calls = []
+            def fake_fetcher(path, params, token):
+                calls.append((path, params, token))
+                movie_id = int(path.rsplit("/", 1)[1])
+                return {"id": movie_id, "title": "Whiplash", "original_title": "Whiplash",
+                        "release_date": "2014-10-10", "runtime": 107, "imdb_id": "tt2582802",
+                        "genres": [{"id": 18, "name": "Drama"}],
+                        "keywords": {"keywords": [{"id": 1, "name": "music"}]}}
+            result = import_movies_by_ids([335984, 244786], token="test-token",
+                raw_details_path=raw, normalized_path=normalized, state_path=state, fetcher=fake_fetcher)
+            self.assertEqual(result, {"imported": 1, "skipped": 1, "total_seen": 2})
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], "/movie/244786")
+            self.assertEqual(calls[0][1]["append_to_response"], "credits,keywords")
+            rows = [json.loads(line) for line in normalized.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(rows[0]["tmdb_id"], 244786)
+            self.assertEqual(rows[0]["imdb_id"], "tt2582802")
+
+    def test_exact_id_import_rejects_unexpected_returned_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def fake_fetcher(path, params, token): return {"id": 999, "title": "Wrong film"}
+            from matchcut_data.tmdb_import import TMDBError
+            with self.assertRaises(TMDBError):
+                import_movies_by_ids([244786], token="test-token", raw_details_path=root / "raw.jsonl",
+                    normalized_path=root / "movies.jsonl", state_path=root / "seen.txt", fetcher=fake_fetcher)
 
 
 class StratifiedSamplingTests(unittest.TestCase):
