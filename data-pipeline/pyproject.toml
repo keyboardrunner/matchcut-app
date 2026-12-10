@@ -17,3 +17,5 @@ matchcut-enrich-multisource = "matchcut_data.multisource_enrichment_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+matchcut-cross-source-audit = "matchcut_data.cross_source_matching:main"
