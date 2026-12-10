@@ -1,10 +1,10 @@
 # TMDB → Supabase catalog mapping
 
-> Status: architecture specification. No production import is implemented or authorized by this document.
+> Status: importer implementation is in progress in PR. The live schema was verified read-only before this extension.
 
 ## 1. Verified production schema
 
-On 2026-12-10, GitHub Actions run [48637275533](https://github.com/keyboardrunner/matchcut-app/actions/runs/48637275533) completed a read-only dump of the linked Supabase production database. The verification script found all seven expected public tables and confirmed RLS is enabled on all seven:
+GitHub Actions run [48637275533](https://github.com/keyboardrunner/matchcut-app/actions/runs/48637275533) dumped the linked Supabase production schema and confirmed all seven expected public tables exist with RLS enabled:
 
 - `movies`
 - `movie_external_ids`
@@ -14,85 +14,70 @@ On 2026-12-10, GitHub Actions run [48637275533](https://github.com/keyboardrunne
 - `movie_dna_versions`
 - `movie_import_jobs`
 
-This proves the live schema matches the expected table/RLS checks. It does not prove that the application is connected to the database or that catalog rows have been imported.
+This does not mean catalog rows have been imported or that the application is connected to Supabase.
 
 ## 2. Field mapping
 
-The input is the normalized, manually reviewed TMDB JSONL produced by `tmdb-catalog-import` and explicitly promoted to the local approved catalog. Never import raw TMDB API responses directly.
+The importer accepts normalized TMDB JSONL from a GitHub Actions catalog artifact. The operator selects the source run explicitly; the workflow requires a separate manual-review confirmation before production apply.
 
 | JSONL field | Supabase destination | Mapping |
 |---|---|---|
-| `tmdb_id` | `movies.tmdb_id` | Canonical identity; upsert key |
-| `title` | `movies.title` | Required display title |
-| `original_title` | `movies.original_title` | Nullable |
-| `release_date` | `movies.release_date` | ISO date or null |
-| `release_year` | `movies.release_year` | Integer or null |
-| `runtime_minutes` | `movies.runtime_minutes` | Positive integer or null |
-| `original_language` | `movies.original_language` | ISO 639-1 code |
-| `production_countries` | `movies.production_countries` | Preserve normalized array of ISO code/name objects |
-| `genres` | `movies.genres` | Preserve normalized array of TMDB ID/name objects |
-| `synopsis` | `movies.synopsis` | Nullable plain text |
-| `keywords` | schema extension required | JSONB array of TMDB ID/name objects |
-| `directors` | schema extension required | JSONB array of TMDB person ID/name objects |
-| `cast` | schema extension required | JSONB array of top-billed TMDB person ID/name/character/order objects |
-| `poster_path` | schema extension required | Store TMDB path only; do not construct image URLs during import |
-| `backdrop_path` | schema extension required | Store TMDB path only; do not construct image URLs during import |
-| `popularity` | schema extension required | Numeric discovery signal; never treat as Movie DNA or recommendation quality |
-| `imdb_id` | `movie_external_ids` | Insert only when present; provider `imdb`, exact provider-native ID |
-| `tmdb_id` | `movie_external_ids` | Also register provider `tmdb` for uniform cross-source identity lookup |
-| `tmdb_rating` | `movie_ratings` | One TMDB `user_rating` observation, native 0–10 scale, vote count and source timestamp |
-| `source_url` | `movie_ratings.source_url` and evidence reference | Keep source attribution |
-| `fetched_at` | `movie_ratings.fetched_at` | Preserve original observation time |
+| `tmdb_id` | `movies.tmdb_id` | Canonical identity and upsert key |
+| `title`, `original_title` | `movies.title`, `movies.original_title` | Required title and nullable original title |
+| `release_date`, `release_year` | matching `movies` columns | ISO date and integer year |
+| `runtime_minutes`, `original_language` | matching `movies` columns | Positive runtime and language code |
+| `production_countries`, `genres` | matching `movies` JSONB columns | Preserve normalized arrays |
+| `synopsis` | `movies.synopsis` | Nullable text |
+| `keywords`, `directors`, `cast` | `movies` JSONB columns | Preserve normalized TMDB ID/name/person objects |
+| `poster_path`, `backdrop_path` | matching `movies` text columns | Store provider paths, not constructed image URLs |
+| `popularity` | `movies.popularity` | Numeric discovery signal, not Movie DNA or recommendation quality |
+| `tmdb_id`, `imdb_id` | `movie_external_ids` | Exact provider-native identifiers |
+| `tmdb_rating` | `movie_ratings` | TMDB `user_rating`, native 0–10 scale, vote count and fetched timestamp |
+| `source_url` | `movie_ratings.source_url` | Provider attribution |
+| `fetched_at` | `movie_ratings.fetched_at` | Source observation time |
 
-Do not create rows in `movie_dna` or `movie_dna_versions` during catalog import. Movie DNA is a separate, versioned generation stage.
+The initial catalog importer does not populate `movie_source_evidence`, `movie_dna`, or `movie_dna_versions`. Movie DNA remains a separate versioned pipeline.
 
-## 3. Schema changes required before import
+## 3. Database extension
 
-The current `movies` table does not represent all fields in the normalized JSONL. Add nullable/defaulted columns in a separate reviewed migration:
+Migration `20261210000000_supabase_catalog_import.sql` adds:
 
-- `keywords jsonb not null default []`
-- `directors jsonb not null default []`
-- `cast jsonb not null default []`
-- `poster_path text`
-- `backdrop_path text`
-- `popularity numeric`
+- `movies.keywords jsonb not null default []`
+- `movies.directors jsonb not null default []`
+- `movies.cast jsonb not null default []`
+- `movies.poster_path text`
+- `movies.backdrop_path text`
+- `movies.popularity numeric`
+- Unique rating snapshot key `(movie_id, provider, rating_type, fetched_at)`.
 
-Before implementing idempotent writes, add a stable uniqueness strategy for rating observations. Recommended semantics are historical snapshots, unique by `(movie_id, provider, rating_type, fetched_at)`; repeated import of the same JSONL record then becomes an upsert, while a later TMDB observation remains a new snapshot. Add a partial unique key for source evidence only if evidence rows are included in the first import. Do not silently drop fields or overwrite a prior rating snapshot.
+The migration also creates `public.import_tmdb_catalog_batch(jsonb)`. It runs each batch in a database transaction, records a `movie_import_jobs` row, upserts movies and exact external IDs, and upserts TMDB rating snapshots. A conflicting IMDb mapping fails the whole batch; an existing mapping is never silently reassigned. The function is executable only by `service_role`; public, anon and authenticated execution is revoked.
 
-The external ID table already has unique constraints on `(provider, external_id)` and `(movie_id, provider)`. The importer must treat conflicting mappings as hard errors, not reassign an existing provider ID to another movie.
+## 4. Import behavior
 
-## 4. Import semantics
+- Input is validated in full before any write.
+- Dry-run is local-only: it validates the file, checks mapping shape, calculates batch count, and makes **no network calls or database writes**. It does not claim to know the current remote insert/update diff.
+- Apply requires `--confirm-reviewed`, HTTPS `SUPABASE_URL`, and server-only `SUPABASE_SERVICE_ROLE_KEY`.
+- Batches are bounded to 250 records; workflow default is 100.
+- Movie upserts preserve existing non-empty values when the incoming record has null/empty fields.
+- Ratings remain provider-specific snapshots; no cross-provider averaging.
+- Every successful or failed database batch is recorded in `movie_import_jobs`.
+- The GitHub workflow is manual-only. Production apply additionally requires both `confirm_reviewed=true` and `confirm_production_write=true`.
+- Never expose the service-role key to client/browser code.
 
-The future importer must:
+## 5. Rights and data handling
 
-1. Accept only the approved local catalog artifact, not unreviewed staging or raw responses.
-2. Validate every record and the entire batch before opening a write transaction.
-3. Reject duplicate/invalid TMDB IDs, malformed dates, invalid rating scales, and conflicting external IDs.
-4. Upsert `movies` by `tmdb_id`; never replace non-empty reviewed values with null/empty source values.
-5. Upsert external IDs using the existing unique keys; fail closed on cross-movie conflicts.
-6. Upsert TMDB rating observations using the stable snapshot key; never average provider ratings.
-7. Write a `movie_import_jobs` ledger with requested/fetched/inserted/updated/skipped/failed counts and timestamps.
-8. Use bounded transactions/batches and produce a machine-readable report with per-record rejects.
-9. Support a no-write dry-run that reports the exact rows/fields that would change.
-10. Require a separate explicit production apply workflow. No push-triggered or automatic production import.
-11. Keep `movie_source_evidence` limited to provenance metadata/hash until retention and payload rights are explicitly confirmed. Do not persist raw provider responses by default.
-12. Keep all seven tables behind RLS. Use a server-side credential only in a protected GitHub Actions secret; never expose a service-role key to browser code.
+The project owner has confirmed that Matchcut has the necessary rights to permanently store and transform API data accepted from all agreed providers. This is an established project assumption and must not be re-requested at each implementation stage.
 
-## 5. Rights gate
+Keep provider attribution and source timestamps. Do not silently substitute one provider's rating for another. Do not place API keys or raw credentials in Git, artifacts, logs, or client code.
 
-Technical access to TMDB and a successful API response are not, by themselves, permission for persistent storage, derived use, LLM processing, or redistribution. The current source policy is fail-closed when a field group's permission is unknown.
+## 6. Rollout
 
-Before the first production write, confirm the applicable TMDB terms/attribution and the permitted storage/retention scope for every field group in the proposed import. The initial import must keep LLM processing and redistribution disabled unless separately approved. The importer should encode this gate so a dry-run can be tested without granting write permission, while production apply refuses to run until the approved scope is explicitly configured.
+1. Apply the schema extension migration.
+2. Run the new workflow in dry-run mode against the reviewed 100-film catalog artifact.
+3. Inspect the validation/import report and confirm the source artifact.
+4. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` as repository secrets before production apply.
+5. Explicitly run apply for the 100-film pilot.
+6. Reconcile database counts, external IDs, rating snapshots, and representative movie records.
+7. Test a repeat import for idempotency before increasing the catalog size.
 
-## 6. Safe rollout
-
-1. Confirm field-level rights and attribution.
-2. Add the schema extension and stable uniqueness constraints in a new migration.
-3. Implement a deterministic mapper and unit tests against synthetic fixtures.
-4. Run dry-run against the 100-record approved artifact; inspect every mapping and report.
-5. Test idempotency by running the same dry-run twice and comparing planned changes.
-6. Only after explicit approval, import the 100-record sample into production.
-7. Query and reconcile row counts, foreign keys, rating snapshots, and sample records.
-8. Scale only after the pilot is accepted.
-
-No production data has been written as part of the schema verification run.
+The schema verification run did not write catalog data. Production import is a separate, manually dispatched operation.

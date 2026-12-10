@@ -1,6 +1,6 @@
 # Data Ingestion Pipeline
 
-> Initial runnable adapter: TMDB staging exporter. Other selected providers remain disabled until their access basis is confirmed.
+> Initial runnable adapter: TMDB staging exporter. The project owner has confirmed the rights required to permanently store and transform accepted API data from all agreed providers.
 
 ## Stages
 
@@ -13,7 +13,7 @@
 7. Review the validation report and inspect the actual records.
 8. Explicitly promote a manually reviewed file into the local approved catalog.
 9. Generate Movie DNA in a separate job.
-10. Publish approved records to PostgreSQL/Supabase in a later milestone.
+10. Publish the reviewed catalog to PostgreSQL/Supabase through the separate manually dispatched importer.
 
 ## Catalog strategy
 
@@ -42,7 +42,7 @@ Initial filters: include_adult=false, include_video=false, feature films only. U
 - `data/catalog/` — manually reviewed local catalog snapshots.
 - `data/samples/` — synthetic examples only.
 
-All generated/provider data remains out of Git. The initial importer does not write to production Supabase, collect reviews, or call an LLM.
+All generated/provider data remains out of Git. The TMDB staging importer remains local/artifact-only. The separate Supabase publisher is the only catalog write path; it validates the complete JSONL and supports a local no-network dry-run before a separately confirmed production apply.
 
 ## Commands
 
@@ -90,9 +90,21 @@ Artifacts expire after 7 days. The workflow never commits catalog data or publis
 - No token or data dump is committed.
 
 
+## Supabase catalog publishing
+
+The production publishing path is documented in `docs/SUPABASE_CATALOG_MAPPING.md` and implemented by `matchcut-supabase-import`.
+
+- Source: a selected TMDB catalog artifact from a GitHub Actions run.
+- Dry-run: validates and maps the entire file locally; no Supabase network calls or writes.
+- Apply: requires explicit manual-review and production-write confirmations in the dedicated workflow.
+- Server-only secrets: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; never expose the service-role key to frontend code.
+- Writes are made through the transactional `import_tmdb_catalog_batch` RPC in batches of at most 250 (workflow default 100).
+- Re-importing the same source observation is idempotent; rating observations remain provider-specific snapshots.
+- The first production pilot is 100 films. Reconcile database rows and repeat-import behavior before scaling.
+
 ## Multi-source enrichment (new planned stage)
 
-The successful API smoke test proves that MDBList and Kinopoisk endpoints are reachable; it does not enable persistent ingestion. Add two isolated adapters after the rights gate is resolved.
+The successful API smoke test proves that MDBList and Kinopoisk endpoints are reachable; it does not enable persistent ingestion. Use the already-confirmed project data rights and keep the adapters isolated by provider.
 
 1. Load canonical TMDB staging rows and their TMDB/IMDb IDs.
 2. Request MDBList by TMDB ID (preferred) or IMDb ID as a fallback; do not perform title-only matching.
@@ -102,9 +114,9 @@ The successful API smoke test proves that MDBList and Kinopoisk endpoints are re
 6. Keep streaming availability timestamped and separate from durable movie facts.
 7. Do not fetch full review pages during routine catalog enrichment. Review text storage and LLM analysis require explicit written permission.
 8. Enforce per-provider quotas, bounded retries, caching, checkpoints and idempotency. MDBList free tier is documented at 1,000 requests/day; Kinopoisk Unofficial API currently documents 500 requests/day for new users, plus request-per-second and endpoint-specific limits.
-9. Write only to staging JSONL/artifacts until a separate reviewed promotion milestone. No production DB writes.
+9. Write only to staging JSONL/artifacts until a separate publishing workflow. No automatic production DB writes.
 
-### Initial enrichment experiment after rights approval
+### Initial enrichment experiment
 
 Use 50–100 films already in the TMDB staging catalog. Report:
 - exact ID match rate per provider;
