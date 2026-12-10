@@ -104,7 +104,7 @@ class SupabaseCatalogImportTests(unittest.TestCase):
             record = json.loads(path.read_text(encoding="utf-8"))
             record["keywords"] = "not-an-array"
             path.write_text(json.dumps(record) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Import validation failed"):
+            with self.assertRaisesRegex(ValueError, "Catalog validation failed"):
                 run_import(path, mode="dry-run")
 
     def test_batch_size_is_bounded_by_database_transaction_limit(self):
