@@ -13,6 +13,7 @@ dependencies = []
 matchcut-tmdb-import = "matchcut_data.tmdb_import:main"
 matchcut-catalog-validate = "matchcut_data.catalog_validation:main"
 matchcut-catalog-promote = "matchcut_data.catalog_promote:main"
+matchcut-enrich-multisource = "matchcut_data.multisource_enrichment_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
