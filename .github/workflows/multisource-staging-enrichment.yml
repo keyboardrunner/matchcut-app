@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.catalog_run_id }}
         run: |
-          gh run download "$SOURCE_RUN_ID"             --repo "$GITHUB_REPOSITORY"             --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID"             --dir source-catalog
+          gh run download "$SOURCE_RUN_ID" \\\n  --repo "$GITHUB_REPOSITORY" \\\n  --name "matchcut-tmdb-catalog-$SOURCE_RUN_ID" \\\n  --dir source-catalog
           SOURCE_FILE="$(find source-catalog -type f -path '*/normalized/movies.jsonl' -print -quit)"
           if [ -z "$SOURCE_FILE" ]; then
             SOURCE_FILE="$(find source-catalog -type f -name movies.jsonl -print -quit)"
@@ -107,9 +107,9 @@ jobs:
             --report data-pipeline/data/enrichment/report.json
             --limit "$LIMIT"
           )
-          [ "$CONFIRM_MDBLIST" = "true" ] && args+=(--confirm-mdblist-ratings-storage)
-          [ "$CONFIRM_KP_METADATA" = "true" ] && args+=(--confirm-kinopoisk-metadata-storage)
-          [ "$CONFIRM_KP_RATINGS" = "true" ] && args+=(--confirm-kinopoisk-ratings-storage)
+          if [ "$CONFIRM_MDBLIST" = "true" ]; then args+=(--confirm-mdblist-ratings-storage); fi
+          if [ "$CONFIRM_KP_METADATA" = "true" ]; then args+=(--confirm-kinopoisk-metadata-storage); fi
+          if [ "$CONFIRM_KP_RATINGS" = "true" ]; then args+=(--confirm-kinopoisk-ratings-storage); fi
           matchcut-enrich-multisource "${args[@]}"
 
       - name: Add enrichment summary
