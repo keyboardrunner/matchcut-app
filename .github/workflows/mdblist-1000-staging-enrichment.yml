@@ -103,8 +103,7 @@ jobs:
             --checkpoint data-pipeline/data/mdblist-enrichment/checkpoint.json \
             --ledger data-pipeline/data/mdblist-enrichment/quota-ledger.json \
             --report data-pipeline/data/mdblist-enrichment/report.json \
-            --limit "$LIMIT" \
-            --confirm-mdblist-ratings-storage
+            --limit "$LIMIT"
 
       - name: Add enrichment summary
         if: always()
