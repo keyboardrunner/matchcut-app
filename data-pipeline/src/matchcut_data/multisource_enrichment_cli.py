@@ -50,7 +50,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--limit", type=int, choices=(50, 100), default=50)
+    parser.add_argument("--limit", type=int, choices=(1, 50, 100), default=50)
     parser.add_argument("--confirm-mdblist-ratings-storage", action="store_true")
     parser.add_argument("--confirm-kinopoisk-metadata-storage", action="store_true")
     parser.add_argument("--confirm-kinopoisk-ratings-storage", action="store_true")
