@@ -5,6 +5,7 @@ from pathlib import Path
 
 from matchcut_data.tmdb_import import (
     allocate_year_quotas,
+    build_year_sampling_plan,
     append_jsonl,
     load_seen,
     load_year_counts,
@@ -87,6 +88,22 @@ class StratifiedSamplingTests(unittest.TestCase):
     def test_invalid_year_range_is_rejected(self):
         with self.assertRaises(ValueError):
             allocate_year_quotas(100, 2024, 2010)
+
+    def test_diversity_sampling_plan_uses_all_dimensions_for_normal_year_quota(self):
+        plan = build_year_sampling_plan(2010, 6, 0)
+        self.assertEqual(sum(quota for _, _, quota in plan), 6)
+        self.assertEqual({name for name, _, _ in plan}, {
+            "popularity", "vote_count", "language", "genre", "country",
+        })
+        params = {name: filters for name, filters, _ in plan}
+        self.assertIn("with_original_language", params["language"])
+        self.assertIn("with_genres", params["genre"])
+        self.assertIn("with_origin_country", params["country"])
+
+    def test_diversity_sampling_plan_never_exceeds_small_year_quota(self):
+        for quota in range(1, 8):
+            plan = build_year_sampling_plan(2020, quota, 2)
+            self.assertEqual(sum(amount for _, _, amount in plan), quota)
 
     def test_load_year_counts_supports_resume(self):
         with tempfile.TemporaryDirectory() as directory:
