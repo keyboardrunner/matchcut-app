@@ -39,13 +39,14 @@ jobs:
           import os
           import urllib.parse
           import urllib.request
+          import urllib.error
           from pathlib import Path
 
           out = Path("smoke-test-results")
           out.mkdir(exist_ok=True)
           failures = []
 
-          def get_json(name, url, headers=None):
+          def get_json(name, url, headers=None, required=True):
               req = urllib.request.Request(url, headers=headers or {})
               try:
                   with urllib.request.urlopen(req, timeout=25) as response:
@@ -53,17 +54,44 @@ jobs:
                       (out / f"{name}.json").write_bytes(body)
                       print(f"{name}: HTTP {response.status}; {len(body)} bytes")
                       return response.status
+              except urllib.error.HTTPError as exc:
+                  body = exc.read()
+                  safe_headers = {
+                      key: value for key, value in exc.headers.items()
+                      if key.lower() in {"content-type", "server", "cf-ray", "retry-after"}
+                  }
+                  diagnostic = {
+                      "status": exc.code,
+                      "reason": str(exc.reason),
+                      "headers": safe_headers,
+                      "body_preview": body[:2000].decode("utf-8", errors="replace")
+                  }
+                  (out / f"{name}_error.json").write_text(
+                      json.dumps(diagnostic, ensure_ascii=False, indent=2)
+                  )
+                  print(
+                      f"{name}: FAILED HTTP {exc.code}; "
+                      f"content-type={safe_headers.get('Content-Type', 'unknown')}; "
+                      f"body_bytes={len(body)}"
+                  )
+                  if required:
+                      failures.append(name)
+                  return exc.code
               except Exception as exc:
-                  status = getattr(exc, "code", "NETWORK_ERROR")
-                  detail = getattr(exc, "reason", str(exc))
-                  print(f"{name}: FAILED ({status}) - {detail}")
-                  failures.append(name)
-                  return status
+                  print(f"{name}: NETWORK_ERROR - {type(exc).__name__}: {exc}")
+                  if required:
+                      failures.append(name)
+                  return None
 
           key = urllib.parse.quote(os.environ["MDBLIST_API_KEY"], safe="")
+          # Compare IMDb-ID and TMDb-ID lookups to isolate provider-specific vs account-wide access.
           get_json(
-              "mdblist_fight_club",
+              "mdblist_fight_club_imdb",
               f"https://api.mdblist.com/get/imdb/movie/tt0137523/?apikey={key}"
+          )
+          get_json(
+              "mdblist_fight_club_tmdb",
+              f"https://api.mdblist.com/get/tmdb/movie/550/?apikey={key}"
           )
 
           kp_headers = {"X-API-KEY": os.environ["KINOPOISK_API_TOKEN"]}
