@@ -90,13 +90,15 @@ jobs:
         run: |
           gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "matchcut-movie-database-pipeline-$RESUME_RUN_ID" --dir previous-pipeline
-          if [ ! -d previous-pipeline/data ]; then
-            echo "Previous pipeline artifact must contain its data/ checkpoint directory."
-            find previous-pipeline -maxdepth 4 -type f -print
+          STATE_FILE="$(find previous-pipeline -type f -name tmdb_seen_ids.txt -print -quit)"
+          if [ -z "$STATE_FILE" ]; then
+            echo "Previous pipeline artifact does not contain the TMDB checkpoint."
+            find previous-pipeline -maxdepth 5 -type f -print
             exit 1
           fi
+          DATA_ROOT="${STATE_FILE%/state/tmdb_seen_ids.txt}"
           mkdir -p data-pipeline/data
-          cp -R previous-pipeline/data/. data-pipeline/data/
+          cp -R "$DATA_ROOT"/. data-pipeline/data/
 
       - name: Snapshot previous state for incremental import
         run: |
@@ -330,8 +332,10 @@ jobs:
           test "$CONCLUSION" = "success" || { echo "Selected staging run must have conclusion=success."; exit 1; }
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "matchcut-movie-database-pipeline-$SOURCE_RUN_ID" --dir import-source
-          test -f import-source/data/new_movies.jsonl || { echo "data/new_movies.jsonl missing from staging artifact."; exit 1; }
-          test -f import-source/data/mdblist-enrichment/delta-checkpoint.json || { echo "MDBList delta checkpoint missing."; exit 1; }
+          NEW_MOVIES="$(find import-source -type f -name new_movies.jsonl -print -quit)"
+          MDBLIST_DELTA="$(find import-source -type f -name delta-checkpoint.json -print -quit)"
+          test -n "$NEW_MOVIES" || { echo "new_movies.jsonl missing from staging artifact."; exit 1; }
+          test -n "$MDBLIST_DELTA" || { echo "MDBList delta checkpoint missing."; exit 1; }
 
       - name: Prepare import report directory
         run: mkdir -p import-report
@@ -343,9 +347,10 @@ jobs:
         run: |
           test -n "$SUPABASE_URL" || { echo "SUPABASE_URL secret is missing."; exit 1; }
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY secret is missing."; exit 1; }
-          if [ -s import-source/data/new_movies.jsonl ]; then
+          NEW_MOVIES="$(find import-source -type f -name new_movies.jsonl -print -quit)"
+          if [ -s "$NEW_MOVIES" ]; then
             matchcut-supabase-import \
-              --input import-source/data/new_movies.jsonl \
+              --input "$NEW_MOVIES" \
               --report import-report/tmdb-report.json \
               --mode apply --batch-size 100 --confirm-reviewed
           else
@@ -361,7 +366,10 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          p=Path("import-source/data/mdblist-enrichment/delta-checkpoint.json")
+          candidates=list(Path("import-source").rglob("delta-checkpoint.json"))
+          if not candidates:
+              raise SystemExit("MDBList delta checkpoint missing")
+          p=candidates[0]
           checkpoint=json.loads(p.read_text(encoding="utf-8"))
           observations=sum(len(f.get("mdblist",{}).get("ratings",[])) for f in checkpoint.get("films",{}).values())
           print(f"New MDBList rating observations to import: {observations}")
@@ -369,8 +377,9 @@ jobs:
               Path("import-report/mdblist-report.json").write_text('{"status":"skipped","reason":"no_new_rating_observations"}\n')
           PY
           if ! grep -q '"status":"skipped"' import-report/mdblist-report.json 2>/dev/null; then
+            DELTA_CHECKPOINT="$(find import-source -type f -name delta-checkpoint.json -print -quit)"
             matchcut-mdblist-supabase-import \
-              --input import-source/data/mdblist-enrichment/delta-checkpoint.json \
+              --input "$DELTA_CHECKPOINT" \
               --report import-report/mdblist-report.json \
               --mode apply --batch-size 100 --confirm-reviewed --confirm-production-write
           fi
