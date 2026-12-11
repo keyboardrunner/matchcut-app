@@ -103,7 +103,7 @@ def call_supabase_rpc(url: str, key: str, records: list[dict[str, Any]], timeout
 def run_import(
     input_path: Path, *, mode: str, batch_size: int = 100,
     supabase_url: str | None = None, service_key: str | None = None,
-    confirm_reviewed: bool = False,
+    confirm_reviewed: bool = False, confirm_production_write: bool = False,
 ) -> dict[str, Any]:
     if mode not in {"dry-run", "apply"}:
         raise ValueError("mode must be dry-run or apply.")
@@ -118,6 +118,8 @@ def run_import(
                 "no_database_writes": True}
     if not confirm_reviewed:
         raise ValueError("Apply requires manual review confirmation.")
+    if not confirm_production_write:
+        raise ValueError("Apply requires explicit production-write confirmation.")
     if not supabase_url or not service_key or not supabase_url.startswith("https://"):
         raise ValueError("Apply requires HTTPS SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
     results = []
@@ -154,12 +156,14 @@ def main() -> int:
     parser.add_argument("--mode", choices=("dry-run", "apply"), default="dry-run")
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument("--confirm-reviewed", action="store_true")
+    parser.add_argument("--confirm-production-write", action="store_true")
     args = parser.parse_args()
     try:
         report = run_import(args.input, mode=args.mode, batch_size=args.batch_size,
                             supabase_url=os.environ.get("SUPABASE_URL"),
                             service_key=os.environ.get("SUPABASE_SERVICE_ROLE_KEY"),
-                            confirm_reviewed=args.confirm_reviewed)
+                            confirm_reviewed=args.confirm_reviewed,
+                            confirm_production_write=args.confirm_production_write)
     except (ValueError, RuntimeError) as exc:
         report = {"status": "failed", "mode": args.mode, "error": str(exc),
                   "completed_at": datetime.now(timezone.utc).isoformat()}
