@@ -50,13 +50,15 @@ class MDBListSupabaseImportTests(unittest.TestCase):
     def test_apply_batches_and_reports_provider_counts(self):
         with patch("matchcut_data.mdblist_supabase_import.call_supabase_rpc", return_value={"status": "completed", "processed_count": 2}) as rpc:
             result = run_import(self.path, mode="apply", batch_size=2, supabase_url="https://example.supabase.co",
-                                service_key="secret", confirm_reviewed=True)
+                                service_key="secret", confirm_reviewed=True, confirm_production_write=True)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["batch_count"], 2)
         self.assertEqual(rpc.call_count, 2)
         self.assertEqual(result["provider_counts"]["imdb"], 1)
 
-    def test_apply_requires_review_confirmation(self):
+    def test_apply_requires_both_review_and_production_confirmation(self):
+        with self.assertRaises(ValueError):
+            run_import(self.path, mode="apply", supabase_url="https://example.supabase.co", service_key="secret", confirm_reviewed=True)
         with self.assertRaises(ValueError):
             run_import(self.path, mode="apply", supabase_url="https://example.supabase.co", service_key="secret")
 
