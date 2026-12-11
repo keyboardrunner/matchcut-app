@@ -87,6 +87,28 @@ class KinopoiskCandidateExportTests(unittest.TestCase):
             self.assertEqual(detail_calls, [361])
             self.assertEqual(second["completed_tmdb_count"], 1)
 
+    def test_detail_response_id_must_match_requested_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = export_candidates(
+                [{"tmdb_id": 550, "title": "Fight Club", "original_title": "Fight Club",
+                  "release_year": 1999}],
+                token="test", checkpoint_path=root / "checkpoint.json",
+                ledger_path=root / "ledger.json", limit=1, per_run_limit=2,
+                min_interval_seconds=0,
+                fetcher=lambda _: {"films": [{"filmId": 361, "nameEn": "Fight Club"}]},
+                detail_fetcher=lambda _: {
+                    "kinopoiskId": 999, "imdbId": "tt0137523",
+                    "nameOriginal": "Fight Club", "year": "1999", "type": "FILM"
+                },
+            )
+            checkpoint = json.loads((root / "checkpoint.json").read_text())
+            candidate = checkpoint["candidates"][0]
+            self.assertEqual(candidate["detail_status"], "error")
+            self.assertEqual(candidate["detail_error_type"], "kinopoisk_id_mismatch")
+            self.assertNotIn("imdb_id", candidate)
+            self.assertEqual(report["error_count"], 1)
+
     def test_ambiguous_search_results_are_capped_and_not_auto_confirmed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
