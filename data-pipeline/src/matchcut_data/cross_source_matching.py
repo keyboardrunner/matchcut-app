@@ -36,7 +36,7 @@ def _norm_title(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = unicodedata.normalize("NFKC", value).casefold().replace("ё", "е")
-    return " ".join(re.findall(r"[\\w]+", value, flags=re.UNICODE))
+    return " ".join(re.findall(r"[\w]+", value, flags=re.UNICODE))
 
 
 def _year(row: dict[str, Any]) -> int | None:
@@ -63,7 +63,7 @@ def _imdb_id(row: dict[str, Any]) -> str:
     if not isinstance(value, str):
         return ""
     value = value.strip().lower()
-    return value if re.fullmatch(r"tt\\d{7,10}", value) else ""
+    return value if re.fullmatch(r"tt\d{7,10}", value) else ""
 
 
 def _positive_id(value: Any) -> int | None:
