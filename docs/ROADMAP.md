@@ -365,15 +365,15 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Задача | Статус | Комментарий |
 |---|---|---|
 | Зафиксировать TMDB как canonical ID и единый каталог | **Сделано** | MDBList и Kinopoisk обогащают записи TMDB, а не формируют независимые каталоги |
-| Реализовать evidence-based TMDB ↔ Kinopoisk matching | **В процессе** | Новый matcher: auto-verify только при уникальном точном IMDb ID + точном названии + совпадающем годе + согласованном типе фильма и отсутствии runtime-конфликта; остальные пары — manual review/rejected |
-| Разделить search candidates, algorithmically verified и production-approved crosswalk | **В процессе** | Search result сам по себе никогда не является связью; даже auto-verified staging pair не попадает в production без отдельного review/apply |
+| Реализовать evidence-based TMDB ↔ Kinopoisk matching | **В процессе** | Новый matcher: high-confidence review только при уникальном точном IMDb ID + точном названии + совпадающем годе + согласованном типе фильма и отсутствии runtime-конфликта; остальные пары — manual review/rejected |
+| Разделить search candidates, high-confidence suggestions и human-approved production crosswalk | **В процессе** | Search result сам по себе никогда не является связью; даже high-confidence staging candidate не попадает в production без отдельного review/apply |
 | Добавить coverage audit | **В процессе** | Отдельно считает найденные кандидаты, подтверждённые связи, unmapped фильмы и конфликты |
 | Получить поисковые candidate exports для всех 1 000 фильмов | **В процессе** | Run 48720637619: 110/1 000 запросов, 1 021 candidate rows, 0 ошибок; осталось 890 фильмов |
 | Вручную проверить неоднозначные и конфликтующие связи | **Не в работе** | Не угадывать соответствия по одному названию |
 | Провести multi-source enrichment 1 000 фильмов | **Не в работе** | После достаточного verified coverage; соблюдать дневные квоты и права на каждую группу полей |
 | Объединить TMDB import и provider enrichment в единый orchestration pipeline | **Не в работе** | Сначала завершить matching, coverage audit и ограниченный staging experiment |
 
-**Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID. Kinopoisk search использует название + год только для поиска кандидатов; detail record должен подтвердить уникальный точный IMDb ID, точное нормализованное название и совпадающий год. Тип должен соответствовать полнометражному фильму, а длительность не должна противоречить TMDB более чем на 2 минуты. Совпадение только по названию/году/длительности не auto-verify. Неоднозначные, неполные и конфликтующие записи остаются unmapped/manual review. Production требует отдельного review/apply. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
+**Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID. Kinopoisk search использует название + год только для поиска кандидатов; detail record должен подтвердить уникальный точный IMDb ID, точное нормализованное название и совпадающий год. Тип должен соответствовать полнометражному фильму, а длительность не должна противоречить TMDB более чем на 2 минуты. Совпадение только по названию/году/длительности не дают high-confidence статус. Неоднозначные, неполные и конфликтующие записи остаются unmapped/manual review. Production требует отдельного review/apply. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
 
 **Ограничения:** candidate export — входные данные для локального matching engine, а не результат скрытого scraping. PR #25 не запускает live API-запросы, не меняет verified mapping, не пишет в production и не обходит права провайдеров. Текущая проверенная crosswalk содержит одну связь (TMDB 550 ↔ KP 361); фактическое Kinopoisk coverage для основной выборки 2010–2024 пока не установлено.
 
@@ -387,7 +387,7 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Подготовить ручной workflow и staging artifact | **В процессе** | Требует API token и отдельного подтверждения временного экспорта; артефакт хранится 7 дней |
 | Запустить экспорт для каталога из 1 000 фильмов | **Не в работе** | После merge и подтверждения, что API terms/permissions покрывают этот способ использования |
 | Выполнить offline matching и ручную проверку | **Не в работе** | Candidate output не является verified mapping |
-**Граница этапа:** exporter получает поисковые результаты, а затем detail records только для точных title candidates. Поиск по title + year не подтверждает идентичность. Общий quota ledger учитывает и search, и detail requests; checkpoint отдельно хранит их прогресс. Только unique exact IMDb ID + exact title + year consistency + film type + отсутствие runtime conflict могут дать auto-verified staging pair. Это не production approval; Kinopoisk IDs пока не импортируются в Supabase.
+**Граница этапа:** exporter получает поисковые результаты, а затем detail records только для точных title candidates. Поиск по title + year не подтверждает идентичность. Общий quota ledger учитывает и search, и detail requests; checkpoint отдельно хранит их прогресс. Только unique exact IMDb ID + exact title + year consistency + film type + отсутствие runtime conflict могут дать high-confidence staging candidate. Это не production approval; Kinopoisk IDs пока не импортируются в Supabase.
 
 
 ### 3.3. MDBList-only enrichment для каталога из 1 000 фильмов
@@ -477,7 +477,7 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Формировать ручную очередь для остальных пар | **Запланировано** | Title/year/runtime без unique IMDb не auto-verify; incomplete/ambiguous/conflicting кандидаты явно маркируются |
 | Добавить отдельный production importer verified Kinopoisk crosswalk | **Не в работе** | Только после reviewable artifact, глобальной uniqueness validation, отдельного production authorization и read-only audit |
 
-**Безопасность identity matching:** никакой fuzzy similarity score, совпадение одного названия или совпадение названия + года не может автоматически создавать verified external ID. Даже high-confidence кандидат требует ручного approval. Любой конфликт года, типа, one-to-one uniqueness или существенной длительности блокирует auto-verification. Неполные данные не трактуются как подтверждение.
+**Безопасность identity matching:** никакой fuzzy similarity score, совпадение одного названия или совпадение названия + года не может автоматически создавать verified external ID. Даже high-confidence кандидат требует ручного approval. Любой конфликт года, типа, one-to-one uniqueness или существенной длительности блокирует high-confidence статус. Неполные данные не трактуются как подтверждение.
 
 Подробная спецификация: docs/MOVIE_DATABASE_PIPELINE.md.
 
