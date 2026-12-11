@@ -156,7 +156,12 @@ jobs:
           REMAINING="$BATCH_SIZE"
           while [ "$REMAINING" -gt 0 ]; do
             CHUNK="$REMAINING"
-            if [ "$CHUNK" -gt 400 ]; then CHUNK=400; fi
+            if [ "$CHUNK" -ge 400 ]; then CHUNK=400
+            elif [ "$CHUNK" -ge 200 ]; then CHUNK=200
+            elif [ "$CHUNK" -ge 100 ]; then CHUNK=100
+            elif [ "$CHUNK" -ge 50 ]; then CHUNK=50
+            else break
+            fi
             matchcut-enrich-mdblist \
               --catalog data-pipeline/data/normalized/movies.jsonl \
               --checkpoint data-pipeline/data/mdblist-enrichment/checkpoint.json \
@@ -318,10 +323,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
         run: |
+          CONCLUSION="$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          test "$CONCLUSION" = "success" || { echo "Selected staging run must have conclusion=success."; exit 1; }
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "matchcut-movie-database-pipeline-$SOURCE_RUN_ID" --dir import-source
           test -f import-source/new_movies.jsonl || { echo "new_movies.jsonl missing from staging artifact."; exit 1; }
           test -f import-source/mdblist-enrichment/delta-checkpoint.json || { echo "MDBList delta checkpoint missing."; exit 1; }
+
+      - name: Prepare import report directory
+        run: mkdir -p import-report
 
       - name: Import new TMDB movies into Supabase
         env:
