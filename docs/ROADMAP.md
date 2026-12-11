@@ -89,7 +89,7 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Улучшить разнообразие выборки по языкам, странам и жанрам — базовые discovery lanes реализованы и проверены на выборке из 1 000 фильмов.
 - [x] Устранить кластеризацию целевых discovery lanes по годам — PR #10: несколько вращающихся языковых, жанровых и страновых таргетов на каждый год; добавлены unit-тесты на распределение квот и покрытие таргетов. Отдельное подтверждение запуска тестов на merge commit пока отсутствует.
 - [x] Импортировать 1 000 фильмов в production Supabase и проверить идемпотентность — после повторного apply того же artifact audit подтвердил неизменность 1 014 movies, 2 028 external IDs и 1 100 ratings; 21 completed import jobs, 0 failed, issues [].
-- [ ] Проверить и ввести единый Movie Database Pipeline: один workflow для TMDB discovery, MDBList enrichment, Kinopoisk candidate matching, контролируемого Supabase apply и read-only audit; batch size 50/100/300/500, resume по checkpoint. Реализация workflow и спецификация добавлены в PR; Kinopoisk crosswalk пока остаётся ручной проверкой и не импортируется автоматически. См. `docs/MOVIE_DATABASE_PIPELINE.md`.
+- [ ] Проверить единый Movie Database Pipeline на последовательных staging-пакетах и production audit: PR #60 реализовал единый workflow; первый stage run 48730178746 успешно обработал 50 фильмов, 399 MDBList rating observations и 487 Kinopoisk search candidates. PR с detail enrichment и строгим crosswalk matcher находится в работе. Supabase не затрагивался. См. `docs/MOVIE_DATABASE_PIPELINE.md`.
 - [ ] Увеличить staging-каталог до 5 000 фильмов и провести проверку покрытия (следующий эксперимент; параметры: 2010–2024, min_votes=5; не считать выборку репрезентативной).
 - [x] Проверить техническую доступность MDBList и Kinopoisk API — smoke test 48545194070, все 5 запросов HTTP 200.
 - [x] Зафиксировать операционное допущение по разрешениям MDBList и Kinopoisk — пользователь подтвердил наличие необходимых разрешений для согласованного объёма хранения и обработки; новые провайдеры и существенно новые сценарии оцениваются отдельно.
@@ -98,7 +98,7 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner.
 - [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; multi-source pilot ещё не запускался.
 - [x] Реализовать отдельный MDBList-only runner и workflow на 1 000 фильмов — PR #28 влит; первый запуск 48566570622 выявил лишний CLI-аргумент, поэтому до исправления ни одного запроса к MDBList не было.
-- [ ] Получить Kinopoisk search candidates для 1 000 фильмов — последний успешный run 48720637619: 110/1 000 запросов, 1 021 candidate rows, 0 ошибок; осталось 890 фильмов. Продолжить с checkpoint и quota ledger.
+- [ ] Получить Kinopoisk identity evidence для каталога — старый отдельный export 48720637619 содержал 110/1 000 поисковых запросов и 1 021 search candidate; unified stage run 48730178746 обработал 50 фильмов и получил 487 search candidates. Следующий шаг — получать detail records по точным title candidates и продолжать с checkpoint/quota ledger.
 - [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
 - [ ] Реализовать интерфейс и полный сценарий Movie Night.
@@ -365,15 +365,15 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Задача | Статус | Комментарий |
 |---|---|---|
 | Зафиксировать TMDB как canonical ID и единый каталог | **Сделано** | MDBList и Kinopoisk обогащают записи TMDB, а не формируют независимые каталоги |
-| Реализовать offline candidate matching TMDB ↔ Kinopoisk | **В процессе** | PR #25: точный IMDb ID и точное совпадение названия + года; результат всегда остаётся кандидатом для ручной проверки |
-| Разделить candidate crosswalk и verified crosswalk | **В процессе** | Кандидаты не попадают в verified mapping и не могут запускать Kinopoisk enrichment |
+| Реализовать evidence-based TMDB ↔ Kinopoisk matching | **В процессе** | Новый matcher: auto-verify только при уникальном точном IMDb ID + точном названии + совпадающем годе + согласованном типе фильма и отсутствии runtime-конфликта; остальные пары — manual review/rejected |
+| Разделить search candidates, algorithmically verified и production-approved crosswalk | **В процессе** | Search result сам по себе никогда не является связью; даже auto-verified staging pair не попадает в production без отдельного review/apply |
 | Добавить coverage audit | **В процессе** | Отдельно считает найденные кандидаты, подтверждённые связи, unmapped фильмы и конфликты |
 | Получить поисковые candidate exports для всех 1 000 фильмов | **В процессе** | Run 48720637619: 110/1 000 запросов, 1 021 candidate rows, 0 ошибок; осталось 890 фильмов |
 | Вручную проверить неоднозначные и конфликтующие связи | **Не в работе** | Не угадывать соответствия по одному названию |
 | Провести multi-source enrichment 1 000 фильмов | **Не в работе** | После достаточного verified coverage; соблюдать дневные квоты и права на каждую группу полей |
 | Объединить TMDB import и provider enrichment в единый orchestration pipeline | **Не в работе** | Сначала завершить matching, coverage audit и ограниченный staging experiment |
 
-**Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID; Kinopoisk enrichment допускается только по вручную проверенной паре TMDB ID ↔ Kinopoisk ID. Точный IMDb ID — сильное доказательство для candidate match, но в текущем процессе даже он не переводит запись в verified автоматически. Название и год используются для поиска кандидатов, но не для автоматического связывания. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
+**Правило связывания источников:** TMDB остаётся единственным canonical catalog и identity anchor. MDBList lookup выполняется по TMDB ID. Kinopoisk search использует название + год только для поиска кандидатов; detail record должен подтвердить уникальный точный IMDb ID, точное нормализованное название и совпадающий год. Тип должен соответствовать полнометражному фильму, а длительность не должна противоречить TMDB более чем на 2 минуты. Совпадение только по названию/году/длительности не auto-verify. Неоднозначные, неполные и конфликтующие записи остаются unmapped/manual review. Production требует отдельного review/apply. Рейтинги сохраняются раздельно с исходным провайдером и не усредняются в общий рейтинг.
 
 **Ограничения:** candidate export — входные данные для локального matching engine, а не результат скрытого scraping. PR #25 не запускает live API-запросы, не меняет verified mapping, не пишет в production и не обходит права провайдеров. Текущая проверенная crosswalk содержит одну связь (TMDB 550 ↔ KP 361); фактическое Kinopoisk coverage для основной выборки 2010–2024 пока не установлено.
 
@@ -387,7 +387,7 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Подготовить ручной workflow и staging artifact | **В процессе** | Требует API token и отдельного подтверждения временного экспорта; артефакт хранится 7 дней |
 | Запустить экспорт для каталога из 1 000 фильмов | **Не в работе** | После merge и подтверждения, что API terms/permissions покрывают этот способ использования |
 | Выполнить offline matching и ручную проверку | **Не в работе** | Candidate output не является verified mapping |
-**Граница этапа:** exporter получает поисковые результаты и сохраняет только минимальные идентификаторы и названия. Он не подтверждает соответствия, не меняет verified crosswalk, не обогащает каталог метаданными, не обрабатывает отзывы и не пишет в production. При продолжении экспорта использовать тот же catalog run ID и передавать ID предыдущего workflow run для восстановления checkpoint и quota ledger.
+**Граница этапа:** exporter получает поисковые результаты, а затем detail records только для точных title candidates. Поиск по title + year не подтверждает идентичность. Общий quota ledger учитывает и search, и detail requests; checkpoint отдельно хранит их прогресс. Только unique exact IMDb ID + exact title + year consistency + film type + отсутствие runtime conflict могут дать auto-verified staging pair. Это не production approval; Kinopoisk IDs пока не импортируются в Supabase.
 
 
 ### 3.3. MDBList-only enrichment для каталога из 1 000 фильмов
@@ -473,3 +473,20 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Подтвердить реальные ID и пересечение трёх источников для тестовой выборки | **Не в работе** | Не предполагать наличие фильма во всех API; проверять точные ID и происхождение |
 | Сохранить реальные sample responses и field map | **Не в работе** | Без секретов; до реализации генератора |
 | Провести ручную калибровку и зафиксировать ошибки | **Не в работе** | Сравнить baseline и enriched evidence packets; рейтинги не использовать для Content DNA |
+
+### 3.6. Строгая верификация TMDB ↔ Kinopoisk
+
+**Цель:** обеспечить максимально возможную точность связей без ложных cross-source joins. Приоритет — precision, а не формальное покрытие: если доказательств недостаточно, фильм остаётся unmapped. 100% coverage каталога не обещаем; 100% ложных совпадений не допускаем как целевой инженерный инвариант.
+
+| Задача | Статус | Критерий готовности |
+|---|---|---|
+| Формировать Kinopoisk search query из original title + release year | **В работе** | Год включён в запрос; search response остаётся только discovery hint |
+| Получать detail records для точных title candidates | **В работе** | До 3 кандидатов на TMDB-фильм; detail fields включают IMDb ID, RU/original titles, year, runtime, type, countries, genres |
+| Учитывать search и detail calls в общей квоте | **В работе** | Единый ledger; лимиты не повышаются: 450/day, 100/invocation, 2.2s spacing; resumable detail checkpoint |
+| Автоматически подтверждать только строгие identity matches | **В работе** | Уникальный exact IMDb ID + exact normalized title + exact year + FILM type + runtime delta ≤2 min (если оба значения доступны); one-to-one uniqueness |
+| Формировать ручную очередь для остальных пар | **Запланировано** | Title/year/runtime без unique IMDb не auto-verify; incomplete/ambiguous/conflicting кандидаты явно маркируются |
+| Добавить отдельный production importer verified Kinopoisk crosswalk | **Не в работе** | Только после reviewable artifact, глобальной uniqueness validation, отдельного production authorization и read-only audit |
+
+**Безопасность identity matching:** никакой fuzzy similarity score, совпадение одного названия или совпадение названия + года не может автоматически создавать external ID. Любой конфликт года, типа, one-to-one uniqueness или существенной длительности блокирует auto-verification. Неполные данные не трактуются как подтверждение.
+
+Подробная спецификация: docs/MOVIE_DATABASE_PIPELINE.md.
