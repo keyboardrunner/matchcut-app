@@ -50,7 +50,7 @@ def _norm_title(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = unicodedata.normalize("NFKC", value).casefold().replace("ё", "е")
-    return " ".join(re.findall(r"[\\w]+", value, flags=re.UNICODE))
+    return " ".join(re.findall(r"[\w]+", value, flags=re.UNICODE))
 
 
 def _search_keyword(keyword: str, token: str, policy: ProviderPolicy) -> dict[str, Any]:
