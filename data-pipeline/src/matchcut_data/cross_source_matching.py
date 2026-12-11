@@ -252,7 +252,7 @@ def build_cross_source_coverage_audit(
         if tmdb_id in catalog_ids:
             manual_pairs.append((tmdb_id, kp_id))
 
-    all_pairs = list(auto_pairs) + manual_pairs
+    all_pairs = set(auto_pairs) | set(manual_pairs)
     tmdb_counts = Counter(tmdb for tmdb, _ in all_pairs)
     kp_counts = Counter(kp for _, kp in all_pairs)
     conflicts = sum(1 for tmdb, kp in all_pairs if tmdb_counts[tmdb] > 1 or kp_counts[kp] > 1)
