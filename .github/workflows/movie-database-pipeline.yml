@@ -162,12 +162,15 @@ jobs:
             elif [ "$CHUNK" -ge 50 ]; then CHUNK=50
             else break
             fi
-            matchcut-enrich-mdblist \
+            if ! matchcut-enrich-mdblist \
               --catalog data-pipeline/data/normalized/movies.jsonl \
               --checkpoint data-pipeline/data/mdblist-enrichment/checkpoint.json \
               --ledger data-pipeline/data/mdblist-enrichment/quota-ledger.json \
               --report data-pipeline/data/mdblist-enrichment/report.json \
-              --limit "$CHUNK"
+              --limit "$CHUNK"; then
+              STATUS="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("data-pipeline/data/mdblist-enrichment/report.json").read_text()).get("status", "failed"))')"
+              test "$STATUS" = "completed_with_errors" || exit 1
+            fi
             read -r PROCESSED STATUS < <(python - <<'PY'
           import json
           from pathlib import Path
