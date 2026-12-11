@@ -1,8 +1,8 @@
 """Conservative, evidence-based TMDB ↔ Kinopoisk matching.
 
 Only a unique exact IMDb-ID match with consistent title/year/type metadata can
-be algorithmically verified. Title/year/runtime similarity is review evidence,
-never an automatic identity claim.
+be marked high-confidence for human review. No candidate becomes a verified
+mapping automatically.
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def build_candidate_crosswalk(
     catalog_rows: list[dict[str, Any]],
     provider_candidates: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Build review candidates; auto-verify only a unique, consistent IMDb anchor."""
+    """Build review candidates; mark only a unique, consistent IMDb anchor high-confidence."""
     catalog_by_imdb: dict[str, list[dict[str, Any]]] = defaultdict(list)
     catalog_by_id: dict[int, dict[str, Any]] = {}
     for movie in catalog_rows:
@@ -164,8 +164,8 @@ def build_candidate_crosswalk(
         if imdb and _imdb_id(movie) and imdb != _imdb_id(movie):
             conflicts.append("imdb_id_mismatch")
 
-        # A link is auto-verified only when a unique external identifier agrees
-        # and independent title/year/type checks do not contradict it.
+        # High-confidence review requires a unique external identifier plus
+        # independent title/year/type checks; human approval is still mandatory.
         status = "needs_manual_verification"
         verified = False
         high_confidence = False
@@ -201,7 +201,7 @@ def build_candidate_crosswalk(
             "source_tmdb_id_hints": hints,
         })
 
-    # A provider ID or TMDB ID may participate in only one auto-verified pair.
+    # A provider ID or TMDB ID may participate in only one high-confidence suggestion.
     auto = [row for row in proposed if row.get("high_confidence")]
     tmdb_counts = Counter(row["tmdb_id"] for row in auto)
     kp_counts = Counter(row["kinopoisk_id"] for row in auto)
