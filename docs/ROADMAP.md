@@ -382,11 +382,11 @@ Recommendation Engine подбирает фильмы для конкретно�
 
 | Задача | Статус | Комментарий |
 |---|---|---|
-| Реализовать API-backed поиск кандидатов Kinopoisk | **В процессе** | PR #26: keyword search через Kinopoisk Unofficial API; сохраняются только минимальные ID/title/year поля |
+| Реализовать API-backed поиск и detail enrichment Kinopoisk | **В процессе** | PR #61: query = original title + release year; detail endpoint вызывается для точных title candidates, сохраняются identity fields для crosswalk |
 | Добавить checkpoint, quota ledger и resume | **В процессе** | Лимит 50–100 фильмов на запуск, 450 запросов/день, 100 на запуск, spacing и bounded retry |
-| Подготовить ручной workflow и staging artifact | **В процессе** | Требует API token и отдельного подтверждения временного экспорта; артефакт хранится 7 дней |
-| Запустить экспорт для каталога из 1 000 фильмов | **Не в работе** | После merge и подтверждения, что API terms/permissions покрывают этот способ использования |
-| Выполнить offline matching и ручную проверку | **Не в работе** | Candidate output не является verified mapping |
+| Подготовить ручной workflow и staging artifact | **Сделано** | Unified Movie Database Pipeline PR #60; stage artifacts хранятся 30 дней, export требует явного подтверждения |
+| Запустить export и detail enrichment для каталога из 1 000 фильмов | **В процессе** | Первый unified stage run 48730178746: 50 фильмов, 487 search candidates; продолжить с checkpoint после merge PR #61 |
+| Выполнить offline matching и ручную проверку | **В работе** | PR #61 добавляет high-confidence review queue; только вручную утверждённые пары попадают в verified mapping |
 **Граница этапа:** exporter получает поисковые результаты, а затем detail records только для точных title candidates. Поиск по title + year не подтверждает идентичность. Общий quota ledger учитывает и search, и detail requests; checkpoint отдельно хранит их прогресс. Только unique exact IMDb ID + exact title + year consistency + film type + отсутствие runtime conflict могут дать high-confidence staging candidate. Это не production approval; Kinopoisk IDs пока не импортируются в Supabase.
 
 
