@@ -39,6 +39,7 @@
 - **participants** — присоединение, гостевая идентичность и права;
 - **preferences** — сбор Current Vibe, хранение Taste DNA и Session Model;
 - **preference-history** — append-only журнал пользовательских событий и построение User History;
+- **external-profile-imports** — подключение внешних пользовательских профилей и раздельная синхронизация оценок/watchlist; интеграции не должны напрямую менять Taste DNA в обход Raw Events/User History;
 - **recommendation-engine** — Candidate Retrieval, Individual Utility, NSW и diversity reranking;
 - **session-learning** — анализ Yes/No и обновление Session Model;
 - **matching** — генерация кандидатов, оценка и ранжирование;
@@ -207,7 +208,7 @@ TMDB рассматривается как кандидат для метада�
 
 Данные о том, где смотреть фильм, могут зависеть от региона и источника. Нельзя обещать эту функцию без подтверждённого провайдера и проверки покрытия.
 
-Интеграции Letterboxd, Кинопоиск, IMDb и пользовательских watchlist не входят в базовый MVP.
+Интеграции Letterboxd, Кинопоиск, IMDb и пользовательских watchlist не входят в базовый MVP. Будущая интеграция профиля Кинопоиска и семантика импортируемых оценок/watchlist описаны в [KINOPOISK_USER_IMPORT.md](KINOPOISK_USER_IMPORT.md).
 
 ## 11. Платформенная стратегия
 
