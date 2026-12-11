@@ -168,11 +168,13 @@ def build_candidate_crosswalk(
         # and independent title/year/type checks do not contradict it.
         status = "needs_manual_verification"
         verified = False
+        high_confidence = False
         method = "metadata_evidence_only"
         if imdb_exact and len(catalog_by_imdb.get(imdb, [])) == 1 and title_exact and year_exact and type_is_film and not conflicts:
-            status = "auto_verified_exact_imdb"
-            verified = True
+            status = "high_confidence_review"
+            verified = False
             method = "unique_imdb_id_plus_title_year"
+            high_confidence = True
         elif conflicts:
             status = "rejected_conflict"
             method = "conflicting_metadata"
@@ -190,6 +192,7 @@ def build_candidate_crosswalk(
             "match_method": method,
             "review_status": status,
             "verified": verified,
+            "high_confidence": high_confidence,
             "evidence": evidence,
             "conflicts": conflicts,
             "tmdb_year": tmdb_year,
@@ -199,19 +202,19 @@ def build_candidate_crosswalk(
         })
 
     # A provider ID or TMDB ID may participate in only one auto-verified pair.
-    auto = [row for row in proposed if row["verified"]]
+    auto = [row for row in proposed if row.get("high_confidence")]
     tmdb_counts = Counter(row["tmdb_id"] for row in auto)
     kp_counts = Counter(row["kinopoisk_id"] for row in auto)
     for row in auto:
         if tmdb_counts[row["tmdb_id"]] != 1 or kp_counts[row["kinopoisk_id"]] != 1:
-            row["verified"] = False
+            row["high_confidence"] = False
             row["review_status"] = "ambiguous_one_to_one_conflict"
             row["conflicts"].append("one_to_one_conflict")
 
     return {
         "schema_version": 2,
         "candidate_count": len(proposed),
-        "auto_verified_count": sum(1 for row in proposed if row["verified"]),
+        "high_confidence_candidate_count": sum(1 for row in proposed if row.get("high_confidence")),
         "rejected_candidate_counts": dict(sorted(rejected.items())),
         "review_status_counts": dict(sorted(Counter(row["review_status"] for row in proposed).items())),
         "candidates": sorted(proposed, key=lambda row: (row["tmdb_id"], row["kinopoisk_id"])),
@@ -233,11 +236,11 @@ def build_cross_source_coverage_audit(
         value for row in candidates if isinstance(row, dict)
         if (value := _positive_id(row.get("tmdb_id"))) is not None
     }
-    auto_pairs = {
+    high_confidence_pairs = {
         (_positive_id(row.get("tmdb_id")), _positive_id(row.get("kinopoisk_id")))
-        for row in candidates if isinstance(row, dict) and row.get("verified") is True
+        for row in candidates if isinstance(row, dict) and row.get("high_confidence") is True
     }
-    auto_pairs = {(tmdb, kp) for tmdb, kp in auto_pairs if tmdb and kp and tmdb in catalog_ids}
+    high_confidence_pairs = {(tmdb, kp) for tmdb, kp in high_confidence_pairs if tmdb and kp and tmdb in catalog_ids}
 
     manual_pairs = []
     invalid_manual = 0
@@ -252,7 +255,7 @@ def build_cross_source_coverage_audit(
         if tmdb_id in catalog_ids:
             manual_pairs.append((tmdb_id, kp_id))
 
-    all_pairs = set(auto_pairs) | set(manual_pairs)
+    all_pairs = set(manual_pairs)
     tmdb_counts = Counter(tmdb for tmdb, _ in all_pairs)
     kp_counts = Counter(kp for _, kp in all_pairs)
     conflicts = sum(1 for tmdb, kp in all_pairs if tmdb_counts[tmdb] > 1 or kp_counts[kp] > 1)
@@ -266,7 +269,7 @@ def build_cross_source_coverage_audit(
         "schema_version": 2,
         "catalog_film_count": len(catalog_ids),
         "candidate_tmdb_match_count": len(candidate_ids & catalog_ids),
-        "algorithmically_verified_mapping_count": len(auto_pairs),
+        "high_confidence_candidate_count": len(high_confidence_pairs),
         "manually_verified_mapping_count": len(set(manual_pairs)),
         "verified_tmdb_mapping_count": len(verified_ids),
         "unmapped_catalog_count": len(catalog_ids - verified_ids),
@@ -277,7 +280,8 @@ def build_cross_source_coverage_audit(
         "kinopoisk_calls_eligible": len(verified_ids),
         "policy": {
             "search_candidates_are_not_verified": True,
-            "auto_verification_requires_unique_exact_imdb_id_and_consistent_title_year": True,
+            "high_confidence_requires_unique_exact_imdb_id_and_consistent_title_year": True,
+            "human_approval_required_before_verified_mapping": True,
             "title_year_runtime_evidence_alone_never_auto_verifies": True,
             "production_mapping_requires_separate_review_and_apply": True,
         },
@@ -306,7 +310,7 @@ def main() -> int:
         args.audit.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(crosswalk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         args.audit.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(json.dumps({"candidate_count": crosswalk["candidate_count"], "auto_verified_count": crosswalk["auto_verified_count"], "coverage": audit}, ensure_ascii=False, indent=2))
+        print(json.dumps({"candidate_count": crosswalk["candidate_count"], "high_confidence_candidate_count": crosswalk["high_confidence_candidate_count"], "coverage": audit}, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError) as exc:
         print(f"Cross-source audit failed: {type(exc).__name__}.", file=sys.stderr)
