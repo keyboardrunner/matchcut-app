@@ -157,7 +157,7 @@ def build_candidate_crosswalk(
         conflicts = []
         if tmdb_year is not None and kp_year is not None and tmdb_year != kp_year:
             conflicts.append("release_year_mismatch")
-        if runtime_delta is not None and runtime_delta > 5:
+        if runtime_delta is not None and runtime_delta > 2:
             conflicts.append("runtime_mismatch")
         if kp_type and kp_type != "FILM":
             conflicts.append("not_a_feature_film")
