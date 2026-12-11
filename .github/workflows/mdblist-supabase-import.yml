@@ -78,7 +78,7 @@ jobs:
           if [ "$MODE" = "apply" ]; then
             test -n "$SUPABASE_URL" || { echo "SUPABASE_URL secret is missing"; exit 1; }
             test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY secret is missing"; exit 1; }
-            ARGS+=(--confirm-reviewed)
+            ARGS+=(--confirm-reviewed --confirm-production-write)
           fi
           matchcut-mdblist-supabase-import "${ARGS[@]}"
       - name: Upload import report
