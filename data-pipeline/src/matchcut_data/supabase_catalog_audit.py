@@ -64,7 +64,7 @@ def fetch_table(url: str, key: str, table: str, columns: str) -> list[dict[str, 
 def audit_catalog(url: str, key: str) -> dict[str, Any]:
     movies = fetch_table(url, key, "movies", "id,tmdb_id,title")
     external_ids = fetch_table(url, key, "movie_external_ids", "movie_id,provider,external_id")
-    ratings = fetch_table(url, key, "movie_ratings", "movie_id,provider,rating_type,score")
+    ratings = fetch_table(url, key, "movie_ratings", "movie_id,provider,rating_type,score,retrieved_via")
     jobs = fetch_table(url, key, "movie_import_jobs", "id,provider,status,requested_count,inserted_count,updated_count,failed_count,created_at")
     dna = fetch_table(url, key, "movie_dna", "movie_id,status,schema_version,generator_version")
 
@@ -105,6 +105,14 @@ def audit_catalog(url: str, key: str) -> dict[str, Any]:
     if missing_tmdb_crosswalk:
         issues.append("missing_or_mismatched_tmdb_external_ids")
 
+    rating_provider_counts: dict[str, int] = {}
+    rating_retrieval_counts: dict[str, int] = {}
+    for row in ratings:
+        provider = row.get("provider") or "unknown"
+        retrieved_via = row.get("retrieved_via") or "unknown"
+        rating_provider_counts[provider] = rating_provider_counts.get(provider, 0) + 1
+        rating_retrieval_counts[retrieved_via] = rating_retrieval_counts.get(retrieved_via, 0) + 1
+
     return {
         "status": "passed" if not issues else "issues_found",
         "read_only": True,
@@ -113,6 +121,8 @@ def audit_catalog(url: str, key: str) -> dict[str, Any]:
             "movies": len(movies),
             "external_ids": len(external_ids),
             "ratings": len(ratings),
+            "rating_rows_by_provider": dict(sorted(rating_provider_counts.items())),
+            "rating_rows_by_retrieval_source": dict(sorted(rating_retrieval_counts.items())),
             "import_jobs": len(jobs),
             "movie_dna": len(dna),
             "tmdb_external_ids": sum(1 for row in external_ids if row.get("provider") == "tmdb"),
