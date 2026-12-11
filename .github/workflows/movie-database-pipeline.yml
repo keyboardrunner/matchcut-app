@@ -278,7 +278,7 @@ jobs:
               if path.exists():
                   report=json.loads(path.read_text(encoding="utf-8"))
                   lines += ["", f"### {label}", f"- Status: {report.get('status', 'report generated')}"]
-                  for key in ("record_count","valid_record_count","error_count","processed_this_run","completed_films","candidate_row_count","detail_record_count","auto_verified_count","algorithmically_verified_mapping_count","verified_tmdb_mapping_count","candidate_only_count","quota_deferred_provider_calls","candidate_review_status_counts"):
+                  for key in ("record_count","valid_record_count","error_count","processed_this_run","completed_films","candidate_row_count","detail_record_count","high_confidence_candidate_count","verified_tmdb_mapping_count","candidate_only_count","quota_deferred_provider_calls","candidate_review_status_counts"):
                       if key in report: lines.append(f"- {key}: {report[key]}")
               else:
                   lines += ["", f"### {label}", "- Report not generated"]
