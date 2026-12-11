@@ -53,6 +53,37 @@ class KinopoiskCandidateExportTests(unittest.TestCase):
             self.assertEqual(candidate["detail_status"], "fetched")
             self.assertNotIn("description", candidate)
 
+    def test_legacy_search_checkpoint_resumes_with_detail_enrichment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "checkpoint.json").write_text(json.dumps({
+                "schema_version": 1,
+                "completed_tmdb_ids": [550],
+                "candidates": [{
+                    "kinopoisk_id": 361, "title_original": "Fight Club",
+                    "source_tmdb_id_hint": 550
+                }],
+                "errors": []
+            }))
+            def unexpected_search(_):
+                raise AssertionError("legacy completed search must not be repeated")
+            report = export_candidates(
+                [{"tmdb_id": 550, "title": "Fight Club", "original_title": "Fight Club",
+                  "release_year": 1999}],
+                token="test", checkpoint_path=root / "checkpoint.json",
+                ledger_path=root / "ledger.json", limit=1, per_run_limit=1,
+                min_interval_seconds=0, fetcher=unexpected_search,
+                detail_fetcher=lambda kp_id: {
+                    "kinopoiskId": kp_id, "imdbId": "tt0137523",
+                    "nameOriginal": "Fight Club", "year": 1999, "type": "FILM"
+                },
+            )
+            checkpoint = json.loads((root / "checkpoint.json").read_text())
+            self.assertEqual(checkpoint["schema_version"], 2)
+            self.assertEqual(report["completed_tmdb_count"], 1)
+            self.assertEqual(checkpoint["candidates"][0]["detail_status"], "fetched")
+            self.assertEqual(checkpoint["candidates"][0]["imdb_id"], "tt0137523")
+
     def test_quota_deferral_after_search_resumes_detail_without_repeating_search(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
