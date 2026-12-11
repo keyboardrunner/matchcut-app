@@ -29,7 +29,7 @@ class CrossSourceMatchingTests(unittest.TestCase):
         self.assertTrue(row["high_confidence"])
         self.assertEqual(row["review_status"], "high_confidence_review")
         self.assertIn("exact_imdb_id", row["evidence"])
-        self.assertEqual(result["auto_verified_count"], 1)
+        self.assertEqual(result["high_confidence_candidate_count"], 1)
 
     def test_title_year_and_runtime_without_imdb_require_manual_review(self):
         result = build_candidate_crosswalk(self.catalog, [{
