@@ -214,14 +214,12 @@ def export_candidates(
                 break
             except Exception as exc:
                 errors.append({"tmdb_id": tmdb_id, "error_type": type(exc).__name__})
-                searched.add(tmdb_id)
-                completed.add(tmdb_id)
-                processed += 1
+                status = "completed_with_errors"
                 _save_checkpoint(checkpoint_path, {
                     "schema_version": 2, "search_completed_tmdb_ids": sorted(searched),
                     "detail_completed_kinopoisk_ids": sorted(detailed),
                     "completed_tmdb_ids": sorted(completed), "candidates": candidates, "errors": errors})
-                continue
+                break
             for candidate in _minimal_candidates(payload):
                 candidate["source_tmdb_id_hint"] = tmdb_id
                 candidates.append(candidate)
