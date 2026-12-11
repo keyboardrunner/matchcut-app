@@ -304,8 +304,8 @@ def main() -> int:
         audit = build_cross_source_coverage_audit(catalog, crosswalk, verified_rows)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.audit.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(crosswalk, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
-        args.audit.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+        args.output.write_text(json.dumps(crosswalk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        args.audit.write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"candidate_count": crosswalk["candidate_count"], "auto_verified_count": crosswalk["auto_verified_count"], "coverage": audit}, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError) as exc:
