@@ -14,7 +14,7 @@ class CrossSourceMatchingTests(unittest.TestCase):
             {"tmdb_id": 551, "title": "The Thing", "original_title": "The Thing",
              "release_year": 1982, "runtime_minutes": 109, "imdb_id": "tt0084787"},
             {"tmdb_id": 552, "title": "The Thing", "original_title": "The Thing",
-             "release_year": 2011, "runtime_minutes": 103, "imdb_id": "tt090 Energia"},
+             "release_year": 2011, "runtime_minutes": 103, "imdb_id": "tt0900000"},
         ]
 
     def test_unique_exact_imdb_plus_title_year_is_auto_verified(self):
