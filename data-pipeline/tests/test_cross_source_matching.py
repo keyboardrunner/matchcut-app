@@ -25,8 +25,9 @@ class CrossSourceMatchingTests(unittest.TestCase):
             "year": 1999, "runtime_minutes": 139, "type": "FILM",
         }])
         row = result["candidates"][0]
-        self.assertTrue(row["verified"])
-        self.assertEqual(row["review_status"], "auto_verified_exact_imdb")
+        self.assertFalse(row["verified"])
+        self.assertTrue(row["high_confidence"])
+        self.assertEqual(row["review_status"], "high_confidence_review")
         self.assertIn("exact_imdb_id", row["evidence"])
         self.assertEqual(result["auto_verified_count"], 1)
 
@@ -99,7 +100,7 @@ class CrossSourceMatchingTests(unittest.TestCase):
             {"kinopoisk_id": 707, "source_tmdb_id_hint": 550, "detail_status": "fetched",
              "imdb_id": "tt0137523", "title_original": "Fight Club", "year": 1999, "type": "FILM"},
         ])
-        self.assertTrue(all(not row["verified"] for row in result["candidates"]))
+        self.assertTrue(all(not row["high_confidence"] for row in result["candidates"]))
         self.assertTrue(all(row["review_status"] == "ambiguous_one_to_one_conflict" for row in result["candidates"]))
 
     def test_coverage_separates_auto_verified_and_manual_mapping(self):
@@ -112,11 +113,12 @@ class CrossSourceMatchingTests(unittest.TestCase):
             self.catalog, crosswalk,
             [{"tmdb_id": 551, "kinopoisk_id": 777, "verified": True}],
         )
-        self.assertEqual(audit["algorithmically_verified_mapping_count"], 1)
+        self.assertEqual(audit["high_confidence_candidate_count"], 1)
         self.assertEqual(audit["manually_verified_mapping_count"], 1)
-        self.assertEqual(audit["verified_tmdb_mapping_count"], 2)
-        self.assertEqual(audit["unmapped_catalog_count"], 1)
+        self.assertEqual(audit["verified_tmdb_mapping_count"], 1)
+        self.assertEqual(audit["unmapped_catalog_count"], 2)
         self.assertTrue(audit["policy"]["title_year_runtime_evidence_alone_never_auto_verifies"])
+        self.assertTrue(audit["policy"]["human_approval_required_before_verified_mapping"])
 
 
 if __name__ == "__main__":
