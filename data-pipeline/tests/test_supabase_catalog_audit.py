@@ -56,7 +56,7 @@ class SupabaseCatalogAuditTests(unittest.TestCase):
                 {"movie_id": "m1", "provider": "tmdb", "external_id": "550"},
                 {"movie_id": "m1", "provider": "imdb", "external_id": "tt0137523"},
             ],
-            "movie_ratings": [{"movie_id": "m1", "provider": "tmdb", "rating_type": "user_rating", "score": 8.4}],
+            "movie_ratings": [{"movie_id": "m1", "provider": "tmdb", "rating_type": "user_rating", "score": 8.4, "retrieved_via": "mdblist"}],
             "movie_import_jobs": [{"id": "j1", "provider": "tmdb", "status": "completed"}],
             "movie_dna": [],
         }
@@ -67,6 +67,8 @@ class SupabaseCatalogAuditTests(unittest.TestCase):
         self.assertEqual(report["counts"]["movies"], 1)
         self.assertEqual(report["counts"]["external_ids"], 2)
         self.assertTrue(report["read_only"])
+        self.assertEqual(report["counts"]["rating_rows_by_provider"], {"tmdb": 1})
+        self.assertEqual(report["counts"]["rating_rows_by_retrieval_source"], {"mdblist": 1})
 
     def test_audit_flags_orphans_and_missing_tmdb_crosswalk(self):
         tables = {
