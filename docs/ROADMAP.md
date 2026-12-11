@@ -473,11 +473,11 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Формировать Kinopoisk search query из original title + release year | **В работе** | Год включён в запрос; search response остаётся только discovery hint |
 | Получать detail records для точных title candidates | **В работе** | До 3 кандидатов на TMDB-фильм; detail fields включают IMDb ID, RU/original titles, year, runtime, type, countries, genres |
 | Учитывать search и detail calls в общей квоте | **В работе** | Единый ledger; лимиты не повышаются: 450/day, 100/invocation, 2.2s spacing; resumable detail checkpoint |
-| Автоматически подтверждать только строгие identity matches | **В работе** | Уникальный exact IMDb ID + exact normalized title + exact year + FILM type + runtime delta ≤2 min (если оба значения доступны); one-to-one uniqueness |
+| Автоматически выделять только строгие high-confidence identity candidates | **В работе** | Уникальный exact IMDb ID + exact normalized title + exact year + FILM type + runtime delta ≤2 min (если оба значения доступны); one-to-one uniqueness; статус high-confidence, но verified только после ручного approval |
 | Формировать ручную очередь для остальных пар | **Запланировано** | Title/year/runtime без unique IMDb не auto-verify; incomplete/ambiguous/conflicting кандидаты явно маркируются |
 | Добавить отдельный production importer verified Kinopoisk crosswalk | **Не в работе** | Только после reviewable artifact, глобальной uniqueness validation, отдельного production authorization и read-only audit |
 
-**Безопасность identity matching:** никакой fuzzy similarity score, совпадение одного названия или совпадение названия + года не может автоматически создавать external ID. Любой конфликт года, типа, one-to-one uniqueness или существенной длительности блокирует auto-verification. Неполные данные не трактуются как подтверждение.
+**Безопасность identity matching:** никакой fuzzy similarity score, совпадение одного названия или совпадение названия + года не может автоматически создавать verified external ID. Даже high-confidence кандидат требует ручного approval. Любой конфликт года, типа, one-to-one uniqueness или существенной длительности блокирует auto-verification. Неполные данные не трактуются как подтверждение.
 
 Подробная спецификация: docs/MOVIE_DATABASE_PIPELINE.md.
 
