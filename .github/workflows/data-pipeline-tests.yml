@@ -6,6 +6,7 @@ on:
       - "data-pipeline/**"
       - "schemas/**"
       - ".github/workflows/data-pipeline-tests.yml"
+      - ".github/workflows/movie-database-pipeline.yml"
   pull_request:
     paths:
       - "data-pipeline/**"

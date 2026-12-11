@@ -1,0 +1,400 @@
+name: Movie Database Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Stage a new batch, or import a reviewed staging run into Supabase
+        required: true
+        default: stage
+        type: choice
+        options:
+          - stage
+          - apply
+      batch_size:
+        description: Number of new TMDB films to discover (stage mode)
+        required: true
+        default: "100"
+        type: choice
+        options:
+          - "50"
+          - "100"
+          - "300"
+          - "500"
+      resume_run_id:
+        description: Previous Movie Database Pipeline run ID to resume (stage mode, optional)
+        required: false
+        type: string
+      source_run_id:
+        description: Reviewed staging run ID to import (apply mode)
+        required: false
+        type: string
+      confirm_reviewed:
+        description: Confirm that the selected staging artifact and reports were reviewed
+        required: true
+        default: false
+        type: boolean
+      confirm_production_write:
+        description: Explicitly authorize writes to production Supabase
+        required: true
+        default: false
+        type: boolean
+      confirm_kinopoisk_candidate_export:
+        description: Confirm Kinopoisk API candidate search and temporary staging of minimal IDs/titles/years
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: movie-database-pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: inputs.mode == 'stage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Validate stage inputs and Kinopoisk confirmation
+        env:
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          CONFIRM_KP: ${{ inputs.confirm_kinopoisk_candidate_export }}
+        run: |
+          case "$BATCH_SIZE" in 50|100|300|500) ;; *) echo "batch_size must be 50, 100, 300 or 500"; exit 1 ;; esac
+          if [ -n "$RESUME_RUN_ID" ] && ! [[ "$RESUME_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "resume_run_id must be numeric."
+            exit 1
+          fi
+          test "$CONFIRM_KP" = "true" || { echo "Kinopoisk candidate-export confirmation is required."; exit 1; }
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install data pipeline
+        working-directory: data-pipeline
+        run: python -m pip install -e .
+
+      - name: Restore previous pipeline checkpoint
+        if: inputs.resume_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+        run: |
+          gh run download "$RESUME_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "matchcut-movie-database-pipeline-$RESUME_RUN_ID" --dir previous-pipeline
+          STATE_FILE="$(find previous-pipeline -type f -name tmdb_seen_ids.txt -print -quit)"
+          if [ -z "$STATE_FILE" ]; then
+            echo "Previous pipeline artifact does not contain the TMDB checkpoint."
+            find previous-pipeline -maxdepth 5 -type f -print
+            exit 1
+          fi
+          DATA_ROOT="${STATE_FILE%/state/tmdb_seen_ids.txt}"
+          mkdir -p data-pipeline/data
+          cp -R "$DATA_ROOT"/. data-pipeline/data/
+
+      - name: Snapshot previous state for incremental import
+        run: |
+          mkdir -p data-pipeline/data/state data-pipeline/data/mdblist-enrichment
+          cp data-pipeline/data/state/tmdb_seen_ids.txt data-pipeline/data/state/tmdb_seen_before.txt 2>/dev/null || : 
+          if [ -f data-pipeline/data/mdblist-enrichment/checkpoint.json ]; then
+            cp data-pipeline/data/mdblist-enrichment/checkpoint.json data-pipeline/data/mdblist-enrichment/checkpoint-before.json
+          else
+            printf '{"schema_version":1,"films":{}}\n' > data-pipeline/data/mdblist-enrichment/checkpoint-before.json
+          fi
+          touch data-pipeline/data/state/tmdb_seen_before.txt
+
+      - name: Discover the next TMDB batch
+        env:
+          TMDB_API_READ_ACCESS_TOKEN: ${{ secrets.TMDB_API_READ_ACCESS_TOKEN }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+        run: |
+          test -n "$TMDB_API_READ_ACCESS_TOKEN" || { echo "TMDB_API_READ_ACCESS_TOKEN secret is missing."; exit 1; }
+          CURRENT_COUNT="$(grep -cE '^[0-9]+$' data-pipeline/data/state/tmdb_seen_ids.txt 2>/dev/null || true)"
+          TARGET_COUNT=$((CURRENT_COUNT + BATCH_SIZE))
+          echo "Existing unique TMDB IDs: $CURRENT_COUNT; target total: $TARGET_COUNT"
+          matchcut-tmdb-import --limit "$TARGET_COUNT" --from-year 2010 --to-year 2024 --min-votes 5
+
+      - name: Validate cumulative TMDB catalog and build batch delta
+        run: |
+          matchcut-catalog-validate \
+            --input data-pipeline/data/normalized/movies.jsonl \
+            --report data-pipeline/data/validation/report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = Path("data-pipeline/data")
+          previous = {
+              int(value) for value in (data / "state/tmdb_seen_before.txt").read_text().splitlines()
+              if value.strip().isdigit()
+          }
+          new_rows = []
+          for line in (data / "normalized/movies.jsonl").read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              row = json.loads(line)
+              if row.get("tmdb_id") not in previous:
+                  new_rows.append(row)
+          target = data / "new_movies.jsonl"
+          target.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in new_rows), encoding="utf-8")
+          print(f"New TMDB records in this batch: {len(new_rows)}")
+          if not new_rows:
+              raise SystemExit("TMDB staging produced no new records; refusing an empty batch.")
+          PY
+
+      - name: Enrich the batch with MDBList ratings
+        env:
+          MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+        run: |
+          test -n "$MDBLIST_API_KEY" || { echo "MDBLIST_API_KEY secret is missing."; exit 1; }
+          REMAINING="$BATCH_SIZE"
+          while [ "$REMAINING" -gt 0 ]; do
+            CHUNK="$REMAINING"
+            if [ "$CHUNK" -ge 400 ]; then CHUNK=400
+            elif [ "$CHUNK" -ge 200 ]; then CHUNK=200
+            elif [ "$CHUNK" -ge 100 ]; then CHUNK=100
+            elif [ "$CHUNK" -ge 50 ]; then CHUNK=50
+            else break
+            fi
+            if ! matchcut-enrich-mdblist \
+              --catalog data-pipeline/data/normalized/movies.jsonl \
+              --checkpoint data-pipeline/data/mdblist-enrichment/checkpoint.json \
+              --ledger data-pipeline/data/mdblist-enrichment/quota-ledger.json \
+              --report data-pipeline/data/mdblist-enrichment/report.json \
+              --limit "$CHUNK"; then
+              STATUS="$(python -c 'import json; from pathlib import Path; print(json.loads(Path("data-pipeline/data/mdblist-enrichment/report.json").read_text()).get("status", "failed"))')"
+              test "$STATUS" = "completed_with_errors" || exit 1
+            fi
+            read -r PROCESSED STATUS < <(python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("data-pipeline/data/mdblist-enrichment/report.json").read_text())
+          print(r.get("processed_this_run", 0), r.get("status", "unknown"))
+          PY
+            )
+            REMAINING=$((REMAINING - PROCESSED))
+            echo "MDBList processed $PROCESSED; remaining $REMAINING; status $STATUS"
+            if [ "$STATUS" = "quota_deferred" ] || [ "$PROCESSED" -eq 0 ]; then break; fi
+          done
+
+      - name: Export Kinopoisk candidates within provider quotas
+        env:
+          KINOPOISK_API_TOKEN: ${{ secrets.KINOPOISK_API_TOKEN }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+        run: |
+          test -n "$KINOPOISK_API_TOKEN" || { echo "KINOPOISK_API_TOKEN secret is missing."; exit 1; }
+          REMAINING="$BATCH_SIZE"
+          while [ "$REMAINING" -gt 0 ]; do
+            CHUNK="$REMAINING"
+            if [ "$CHUNK" -gt 100 ]; then CHUNK=100; fi
+            matchcut-kinopoisk-candidate-export \
+              --catalog data-pipeline/data/normalized/movies.jsonl \
+              --checkpoint data-pipeline/data/kinopoisk-candidates/checkpoint.json \
+              --ledger data-pipeline/data/kinopoisk-candidates/quota-ledger.json \
+              --report data-pipeline/data/kinopoisk-candidates/report.json \
+              --limit "$CHUNK" --confirm-candidate-export
+            read -r PROCESSED STATUS < <(python - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("data-pipeline/data/kinopoisk-candidates/report.json").read_text())
+          print(r.get("processed_this_run", 0), r.get("status", "unknown"))
+          PY
+            )
+            REMAINING=$((REMAINING - PROCESSED))
+            echo "Kinopoisk processed $PROCESSED; remaining $REMAINING; status $STATUS"
+            if [ "$STATUS" = "quota_deferred" ] || [ "$PROCESSED" -eq 0 ]; then break; fi
+          done
+
+      - name: Build conservative Kinopoisk crosswalk review report
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = Path("data-pipeline/data")
+          checkpoint_path = data / "kinopoisk-candidates/checkpoint.json"
+          candidates_path = data / "kinopoisk-candidates/candidates.jsonl"
+          if checkpoint_path.exists():
+              checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+              candidates = checkpoint.get("candidates", [])
+          else:
+              candidates = []
+          candidates_path.parent.mkdir(parents=True, exist_ok=True)
+          candidates_path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in candidates), encoding="utf-8")
+          verified = data / "kinopoisk-candidates/verified_mapping.jsonl"
+          verified.touch(exist_ok=True)
+          PY
+          matchcut-cross-source-audit \
+            --catalog data-pipeline/data/normalized/movies.jsonl \
+            --candidates data-pipeline/data/kinopoisk-candidates/candidates.jsonl \
+            --verified-mapping data-pipeline/data/kinopoisk-candidates/verified_mapping.jsonl \
+            --output data-pipeline/data/kinopoisk-candidates/crosswalk-candidates.json \
+            --audit data-pipeline/data/kinopoisk-candidates/crosswalk-audit.json
+
+      - name: Build MDBList import delta
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = Path("data-pipeline/data/mdblist-enrichment")
+          current = json.loads((data / "checkpoint.json").read_text(encoding="utf-8"))
+          previous = json.loads((data / "checkpoint-before.json").read_text(encoding="utf-8"))
+          delta = {}
+          old_films = previous.get("films", {})
+          for key, film in current.get("films", {}).items():
+              current_status = film.get("mdblist", {}).get("status")
+              previous_status = old_films.get(key, {}).get("mdblist", {}).get("status")
+              if current_status == "completed" and previous_status != "completed":
+                  delta[key] = film
+          (data / "delta-checkpoint.json").write_text(
+              json.dumps({"schema_version": 1, "films": delta}, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          observations = sum(len(row.get("mdblist", {}).get("ratings", [])) for row in delta.values())
+          print(f"New MDBList films: {len(delta)}; new rating observations: {observations}")
+          PY
+
+      - name: Write staging summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data=Path("data-pipeline/data")
+          lines=["## Movie Database Pipeline — staging"]
+          for label, path in [
+              ("TMDB validation", data/"validation/report.json"),
+              ("MDBList enrichment", data/"mdblist-enrichment/report.json"),
+              ("Kinopoisk candidate export", data/"kinopoisk-candidates/report.json"),
+              ("Kinopoisk crosswalk audit", data/"kinopoisk-candidates/crosswalk-audit.json"),
+          ]:
+              if path.exists():
+                  report=json.loads(path.read_text(encoding="utf-8"))
+                  lines += ["", f"### {label}", f"- Status: {report.get('status', 'report generated')}"]
+                  for key in ("record_count","valid_record_count","error_count","processed_this_run","completed_films","candidate_row_count","verified_tmdb_mapping_count","candidate_only_count","quota_deferred_provider_calls"):
+                      if key in report: lines.append(f"- {key}: {report[key]}")
+              else:
+                  lines += ["", f"### {label}", "- Report not generated"]
+          lines += ["", "Kinopoisk matches in this report are candidates only. They are not promoted to verified external IDs or written to Supabase."]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out: out.write("\n".join(lines)+"\n")
+          PY
+
+      - name: Upload resumable staging package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchcut-movie-database-pipeline-${{ github.run_id }}
+          path: data-pipeline/data/
+          if-no-files-found: warn
+          retention-days: 30
+
+  apply:
+    if: inputs.mode == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Validate production authorization
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          CONFIRM_REVIEWED: ${{ inputs.confirm_reviewed }}
+          CONFIRM_PRODUCTION_WRITE: ${{ inputs.confirm_production_write }}
+        run: |
+          if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "apply mode requires a numeric source_run_id from a successful staging run."
+            exit 1
+          fi
+          test "$CONFIRM_REVIEWED" = "true" || { echo "confirm_reviewed must be true."; exit 1; }
+          test "$CONFIRM_PRODUCTION_WRITE" = "true" || { echo "confirm_production_write must be true."; exit 1; }
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install data pipeline
+        working-directory: data-pipeline
+        run: python -m pip install -e .
+
+      - name: Download reviewed staging package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          CONCLUSION="$(gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)"
+          test "$CONCLUSION" = "success" || { echo "Selected staging run must have conclusion=success."; exit 1; }
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "matchcut-movie-database-pipeline-$SOURCE_RUN_ID" --dir import-source
+          NEW_MOVIES="$(find import-source -type f -name new_movies.jsonl -print -quit)"
+          MDBLIST_DELTA="$(find import-source -type f -name delta-checkpoint.json -print -quit)"
+          test -n "$NEW_MOVIES" || { echo "new_movies.jsonl missing from staging artifact."; exit 1; }
+          test -n "$MDBLIST_DELTA" || { echo "MDBList delta checkpoint missing."; exit 1; }
+
+      - name: Prepare import report directory
+        run: mkdir -p import-report
+
+      - name: Import new TMDB movies into Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" || { echo "SUPABASE_URL secret is missing."; exit 1; }
+          test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY secret is missing."; exit 1; }
+          NEW_MOVIES="$(find import-source -type f -name new_movies.jsonl -print -quit)"
+          if [ -s "$NEW_MOVIES" ]; then
+            matchcut-supabase-import \
+              --input "$NEW_MOVIES" \
+              --report import-report/tmdb-report.json \
+              --mode apply --batch-size 100 --confirm-reviewed
+          else
+            echo '{"status":"skipped","reason":"no_new_tmdb_movies"}' > import-report/tmdb-report.json
+          fi
+
+      - name: Import new MDBList rating observations into Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          mkdir -p import-report
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          candidates=list(Path("import-source").rglob("delta-checkpoint.json"))
+          if not candidates:
+              raise SystemExit("MDBList delta checkpoint missing")
+          p=candidates[0]
+          checkpoint=json.loads(p.read_text(encoding="utf-8"))
+          observations=sum(len(f.get("mdblist",{}).get("ratings",[])) for f in checkpoint.get("films",{}).values())
+          print(f"New MDBList rating observations to import: {observations}")
+          if observations == 0:
+              Path("import-report/mdblist-report.json").write_text('{"status":"skipped","reason":"no_new_rating_observations"}\n')
+          PY
+          if ! grep -q '"status":"skipped"' import-report/mdblist-report.json 2>/dev/null; then
+            DELTA_CHECKPOINT="$(find import-source -type f -name delta-checkpoint.json -print -quit)"
+            matchcut-mdblist-supabase-import \
+              --input "$DELTA_CHECKPOINT" \
+              --report import-report/mdblist-report.json \
+              --mode apply --batch-size 100 --confirm-reviewed --confirm-production-write
+          fi
+
+      - name: Run read-only production audit
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: matchcut-supabase-audit --report import-report/audit-report.json
+
+      - name: Upload import and audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: matchcut-movie-database-import-${{ github.run_id }}
+          path: import-report/
+          if-no-files-found: warn
+          retention-days: 30
