@@ -110,7 +110,11 @@ def _detail_fields(payload: dict[str, Any]) -> dict[str, Any]:
                        and isinstance(x.get(field), str) and x[field].strip()})
     kp_id = _positive_id(payload.get("kinopoiskId") or payload.get("filmId"))
     year = payload.get("year")
+    if isinstance(year, str) and year.strip().isdigit():
+        year = int(year.strip())
     runtime = payload.get("filmLength")
+    if isinstance(runtime, str) and runtime.strip().isdigit():
+        runtime = int(runtime.strip())
     return {
         "kinopoisk_id": kp_id,
         "imdb_id": payload.get("imdbId") if isinstance(payload.get("imdbId"), str) else None,
@@ -259,7 +263,12 @@ def export_candidates(
                 detailed.add(kp_id)
             else:
                 fields = _detail_fields(detail)
-                candidate.update(fields)
+                if fields.get("kinopoisk_id") != kp_id:
+                    candidate["detail_status"] = "error"
+                    candidate["detail_error_type"] = "kinopoisk_id_mismatch"
+                    errors.append({"kinopoisk_id": kp_id, "error_type": "kinopoisk_id_mismatch"})
+                else:
+                    candidate.update(fields)
                 detailed.add(kp_id)
             _save_checkpoint(checkpoint_path, {
                 "schema_version": 2, "search_completed_tmdb_ids": sorted(searched),
