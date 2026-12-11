@@ -327,8 +327,8 @@ jobs:
           test "$CONCLUSION" = "success" || { echo "Selected staging run must have conclusion=success."; exit 1; }
           gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "matchcut-movie-database-pipeline-$SOURCE_RUN_ID" --dir import-source
-          test -f import-source/new_movies.jsonl || { echo "new_movies.jsonl missing from staging artifact."; exit 1; }
-          test -f import-source/mdblist-enrichment/delta-checkpoint.json || { echo "MDBList delta checkpoint missing."; exit 1; }
+          test -f import-source/data/new_movies.jsonl || { echo "data/new_movies.jsonl missing from staging artifact."; exit 1; }
+          test -f import-source/data/mdblist-enrichment/delta-checkpoint.json || { echo "MDBList delta checkpoint missing."; exit 1; }
 
       - name: Prepare import report directory
         run: mkdir -p import-report
@@ -340,9 +340,9 @@ jobs:
         run: |
           test -n "$SUPABASE_URL" || { echo "SUPABASE_URL secret is missing."; exit 1; }
           test -n "$SUPABASE_SERVICE_ROLE_KEY" || { echo "SUPABASE_SERVICE_ROLE_KEY secret is missing."; exit 1; }
-          if [ -s import-source/new_movies.jsonl ]; then
+          if [ -s import-source/data/new_movies.jsonl ]; then
             matchcut-supabase-import \
-              --input import-source/new_movies.jsonl \
+              --input import-source/data/new_movies.jsonl \
               --report import-report/tmdb-report.json \
               --mode apply --batch-size 100 --confirm-reviewed
           else
@@ -358,7 +358,7 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          p=Path("import-source/mdblist-enrichment/delta-checkpoint.json")
+          p=Path("import-source/data/mdblist-enrichment/delta-checkpoint.json")
           checkpoint=json.loads(p.read_text(encoding="utf-8"))
           observations=sum(len(f.get("mdblist",{}).get("ratings",[])) for f in checkpoint.get("films",{}).values())
           print(f"New MDBList rating observations to import: {observations}")
@@ -367,7 +367,7 @@ jobs:
           PY
           if ! grep -q '"status":"skipped"' import-report/mdblist-report.json 2>/dev/null; then
             matchcut-mdblist-supabase-import \
-              --input import-source/mdblist-enrichment/delta-checkpoint.json \
+              --input import-source/data/mdblist-enrichment/delta-checkpoint.json \
               --report import-report/mdblist-report.json \
               --mode apply --batch-size 100 --confirm-reviewed --confirm-production-write
           fi
