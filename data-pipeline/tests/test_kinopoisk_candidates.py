@@ -7,7 +7,7 @@ from matchcut_data.kinopoisk_candidates import export_candidates, _minimal_candi
 
 
 class KinopoiskCandidateExportTests(unittest.TestCase):
-    def test_minimal_candidate_projection_excludes_provider_descriptions(self):
+    def test_search_projection_keeps_only_identity_fields(self):
         rows = _minimal_candidates({"films": [{
             "filmId": 361, "nameRu": "Бойцовский клуб", "nameEn": "Fight Club",
             "year": 1999, "description": "must not be retained", "posterUrl": "https://example.test"
@@ -17,59 +17,97 @@ class KinopoiskCandidateExportTests(unittest.TestCase):
             "title_original": "Fight Club", "year": 1999
         }])
 
-    def test_export_checkpoints_and_resumes_without_repeating_completed_queries(self):
+    def test_search_uses_tmdb_year_and_fetches_candidate_details(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            calls = []
-            def fake_fetch(keyword):
-                calls.append(keyword)
+            search_calls, detail_calls = [], []
+            def search(keyword):
+                search_calls.append(keyword)
                 return {"films": [{
                     "filmId": 361, "nameRu": "Бойцовский клуб",
-                    "nameEn": "Fight Club", "year": 1999
+                    "nameEn": "Fight Club"
                 }]}
-            catalog = [
-                {"tmdb_id": 550, "original_title": "Fight Club"},
-                {"tmdb_id": 551, "original_title": "Another Film"},
-            ]
-            first = export_candidates(
-                catalog, token="test", checkpoint_path=root / "checkpoint.json",
-                ledger_path=root / "ledger.json", limit=1, per_run_limit=1,
-                min_interval_seconds=0, fetcher=fake_fetch
+            def detail(kp_id):
+                detail_calls.append(kp_id)
+                return {
+                    "kinopoiskId": kp_id, "imdbId": "tt0137523",
+                    "nameRu": "Бойцовский клуб", "nameOriginal": "Fight Club",
+                    "year": 1999, "filmLength": 139, "type": "FILM",
+                    "countries": [{"country": "США"}], "genres": [{"genre": "драма"}]
+                }
+            report = export_candidates(
+                [{"tmdb_id": 550, "title": "Fight Club", "original_title": "Fight Club",
+                  "release_year": 1999}],
+                token="test", checkpoint_path=root / "checkpoint.json",
+                ledger_path=root / "ledger.json", limit=1, per_run_limit=2,
+                min_interval_seconds=0, fetcher=search, detail_fetcher=detail,
             )
-            self.assertEqual(first["processed_this_run"], 1)
-            second = export_candidates(
-                catalog, token="test", checkpoint_path=root / "checkpoint.json",
-                ledger_path=root / "ledger.json", limit=2, per_run_limit=2,
-                min_interval_seconds=0, fetcher=fake_fetch
-            )
-            self.assertEqual(calls, ["Fight Club", "Another Film"])
-            self.assertEqual(second["completed_tmdb_count"], 2)
+            self.assertEqual(search_calls, ["Fight Club 1999"])
+            self.assertEqual(detail_calls, [361])
+            self.assertEqual(report["detail_record_count"], 1)
             checkpoint = json.loads((root / "checkpoint.json").read_text())
-            self.assertEqual(len(checkpoint["candidates"]), 2)
-            self.assertTrue(all("description" not in row for row in checkpoint["candidates"]))
+            candidate = checkpoint["candidates"][0]
+            self.assertEqual(candidate["imdb_id"], "tt0137523")
+            self.assertEqual(candidate["year"], 1999)
+            self.assertEqual(candidate["runtime_minutes"], 139)
+            self.assertEqual(candidate["detail_status"], "fetched")
+            self.assertNotIn("description", candidate)
 
-    def test_quota_exhaustion_is_checkpointed_and_resumable(self):
+    def test_quota_deferral_after_search_resumes_detail_without_repeating_search(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            ledger_path = root / "ledger.json"
-            ledger_path.write_text(json.dumps({
-                "schema_version": 1,
-                "utc_date": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).date().isoformat(),
-                "providers": {"kinopoisk_candidate_search": {"attempts": 1, "last_attempt_at": None}}
-            }))
-            def should_not_run(keyword):
-                raise AssertionError("request must be blocked by quota")
-            report = export_candidates(
-                [{"tmdb_id": 2, "original_title": "Next Film"}],
+            search_calls, detail_calls = [], []
+            def search(keyword):
+                search_calls.append(keyword)
+                return {"films": [{"filmId": 361, "nameEn": "Fight Club"}]}
+            def detail(kp_id):
+                detail_calls.append(kp_id)
+                return {"kinopoiskId": kp_id, "imdbId": "tt0137523",
+                        "nameOriginal": "Fight Club", "year": 1999, "type": "FILM"}
+            first = export_candidates(
+                [{"tmdb_id": 550, "title": "Fight Club", "original_title": "Fight Club",
+                  "release_year": 1999}],
                 token="test", checkpoint_path=root / "checkpoint.json",
-                ledger_path=ledger_path, limit=1, daily_limit=1,
-                per_run_limit=1, min_interval_seconds=0, fetcher=should_not_run
+                ledger_path=root / "ledger.json", limit=1, daily_limit=1,
+                per_run_limit=1, min_interval_seconds=0,
+                fetcher=search, detail_fetcher=detail,
             )
-            self.assertEqual(report["status"], "quota_deferred")
-            self.assertEqual(report["completed_tmdb_count"], 0)
-            self.assertEqual(report["remaining_catalog_count"], 1)
+            self.assertEqual(first["status"], "quota_deferred")
+            self.assertEqual(search_calls, ["Fight Club 1999"])
+            self.assertEqual(detail_calls, [])
+            second = export_candidates(
+                [{"tmdb_id": 550, "title": "Fight Club", "original_title": "Fight Club",
+                  "release_year": 1999}],
+                token="test", checkpoint_path=root / "checkpoint.json",
+                ledger_path=root / "ledger.json", limit=1, daily_limit=2,
+                per_run_limit=2, min_interval_seconds=0,
+                fetcher=search, detail_fetcher=detail,
+            )
+            self.assertEqual(search_calls, ["Fight Club 1999"])
+            self.assertEqual(detail_calls, [361])
+            self.assertEqual(second["completed_tmdb_count"], 1)
+
+    def test_ambiguous_search_results_are_capped_and_not_auto_confirmed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def search(_):
+                return {"films": [
+                    {"filmId": 1, "nameEn": "The Thing"},
+                    {"filmId": 2, "nameEn": "The Thing"},
+                    {"filmId": 3, "nameEn": "The Thing"},
+                    {"filmId": 4, "nameEn": "The Thing"},
+                ]}
+            def detail(kp_id):
+                return {"kinopoiskId": kp_id, "nameOriginal": "The Thing", "year": 1982, "type": "FILM"}
+            export_candidates(
+                [{"tmdb_id": 1, "title": "The Thing", "original_title": "The Thing", "release_year": 1982}],
+                token="test", checkpoint_path=root / "checkpoint.json",
+                ledger_path=root / "ledger.json", limit=1, per_run_limit=4,
+                min_interval_seconds=0, fetcher=search, detail_fetcher=detail,
+            )
             checkpoint = json.loads((root / "checkpoint.json").read_text())
-            self.assertEqual(checkpoint["completed_tmdb_ids"], [])
+            self.assertEqual(sum(row.get("detail_status") == "fetched" for row in checkpoint["candidates"]), 3)
+            self.assertEqual(sum(row.get("detail_status") == "not_fetched_candidate_limit" for row in checkpoint["candidates"]), 1)
 
 
 if __name__ == "__main__":
