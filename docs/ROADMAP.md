@@ -97,7 +97,7 @@ Matchcut — Web App для совместного выбора фильма в 
 - [x] Добавить quota-aware orchestration/backoff — постоянный UTC-ledger, лимиты на день и запуск, spacing, Retry-After/backoff, checkpoint статуса quota_deferred и возобновление после сброса дневной квоты; интегрировано в resumable runner.
 - [x] Подготовить ограниченный staging workflow на 50–100 фильмов — PR #24 влит; multi-source pilot ещё не запускался.
 - [x] Реализовать отдельный MDBList-only runner и workflow на 1 000 фильмов — PR #28 влит; первый запуск 48566570622 выявил лишний CLI-аргумент, поэтому до исправления ни одного запроса к MDBList не было.
-- [ ] Получить Kinopoisk search candidates для 1 000 фильмов — exporter работает; запуски 48560206907 и 48561993036 обработали первые 199 из 1 000 фильмов, накоплено 1 761 строка кандидатов. Продолжить с checkpoint и quota ledger.
+- [ ] Получить Kinopoisk search candidates для 1 000 фильмов — последний успешный run 48720637619: 110/1 000 запросов, 1 021 candidate rows, 0 ошибок; осталось 890 фильмов. Продолжить с checkpoint и quota ledger.
 - [ ] Реализовать генерацию Movie DNA с multi-source evidence manifest.
 - [ ] Реализовать Recommendation Engine и связать его с групповыми предпочтениями.
 - [ ] Реализовать интерфейс и полный сценарий Movie Night.
@@ -338,19 +338,15 @@ Recommendation Engine подбирает фильмы для конкретно�
 
 Это текущий рабочий порядок. Следующий этап начинается после проверки результата предыдущего; при необходимости порядок можно пересмотреть.
 
-1. **Смерджить PR с CLI и staging workflow для multi-source enrichment.** Убедиться, что CI проходит на актуальном main.
-2. **Запустить пилот на 50 фильмах** из проверенного 1 000-фильменного TMDB artifact; workflow проверит права по трём field groups, применит квоты и сохранит checkpoint/report. При успешном результате расширить эксперимент до 100.
-3. **Проверить качество и права на результатах пилота.** Сверить source attribution, фактическое заполнение, ошибки, лимиты и соответствие согласованному scope; не включать review text/authors/aggregates, LLM или redistribution.
-4. **Завершить расширение staging-каталога до 5 000 фильмов.** Исправить прошлый failed run, затем проверить hard gates, warning-триггеры и title-level распределения.
-5. **Спроектировать и реализовать Movie DNA Generator v1.** Начать с ограниченного набора фильмов, сохранять evidence, confidence и версии.
-6. **Провести оценку качества Movie DNA.** Исправить слабые измерения до массовой генерации.
-7. **Завершить read-only аудит production-каталога на 1 000 фильмах.** Первый аудит на 100 фильмах прошёл; после импорта 1 000 записей выявлен HTTP 416 из-за слишком крупной страницы PostgREST. Исправить пагинацию, повторить аудит и сверить записи, external IDs, ratings, import jobs, дубли и целостность. Затем проверить идемпотентность повторного импорта.
-8. **Завершить расширение TMDB → Supabase production catalog до 1 000 фильмов.** Текущий production apply выполняется из проверенного staging artifact; после завершения повторить read-only аудит и сверить фактическое количество записей, внешние ID, рейтинги и целостность.
-9. **Подключить multi-source enrichment к production-каталогу.** Сначала подтверждённые external IDs и рейтинги; сохранять provider, source URL и fetched_at раздельно, не смешивать рейтинги.
-10. **Реализовать Movie DNA Generator v1 и versioned persistence.** Начать с ограниченной выборки, проверить evidence, confidence, качество и идемпотентность.
-11. **Реализовать Preference Engine и Recommendation Engine.** Начать с детерминированного алгоритма и тестовых групп, затем подключить накопительные профили.
-12. **Перейти к реализации Web App.** Собрать полный сценарий Movie Night от создания до совместного результата.
-13. **Провести интеграционное и пользовательское тестирование.** Только после этого готовить production-релиз.
+1. **Завершить MDBList → Supabase importer:** применить миграцию, проверить CI и выполнить read-only проверку импортируемого checkpoint; production apply — только после отдельного подтверждения.
+2. **Опубликовать MDBList ratings в Supabase и провести аудит:** сравнить counts по upstream provider, проверить отсутствие orphan rows и повторить импорт для проверки идемпотентности.
+3. **Завершить Kinopoisk candidate export на 1 000 фильмах:** продолжить с run `48720637619`, не повторяя уже обработанные запросы.
+4. **Запустить offline TMDB ↔ Kinopoisk matching и ручную верификацию:** не переводить title/year candidates в verified crosswalk автоматически.
+5. **Обогатить каталог данными Kinopoisk только по verified crosswalk:** проверить метаданные и рейтинги отдельно от MDBList.
+6. **Сделать консолидированный аудит каталога 1 000 фильмов:** метаданные, external IDs, рейтинги каждого источника, coverage/missingness, дубли и целостность.
+7. **Исправить и повторить расширение staging-каталога до 5 000 фильмов**, затем оценить покрытие и только после этого планировать 10 000.
+8. **После закрытия multi-source каталога перейти к Movie DNA Generator v1:** ограниченная выборка, evidence, confidence и quality gates.
+9. **Затем реализовать Preference Engine, Recommendation Engine и Web App.**
 
 ## 14. Правила ведения дорожной карты
 
@@ -371,7 +367,7 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Реализовать offline candidate matching TMDB ↔ Kinopoisk | **В процессе** | PR #25: точный IMDb ID и точное совпадение названия + года; результат всегда остаётся кандидатом для ручной проверки |
 | Разделить candidate crosswalk и verified crosswalk | **В процессе** | Кандидаты не попадают в verified mapping и не могут запускать Kinopoisk enrichment |
 | Добавить coverage audit | **В процессе** | Отдельно считает найденные кандидаты, подтверждённые связи, unmapped фильмы и конфликты |
-| Получить поисковые candidate exports для всех 1 000 фильмов | **Не в работе** | Следующий операционный этап после merge; только через разрешённый API-доступ |
+| Получить поисковые candidate exports для всех 1 000 фильмов | **В процессе** | Run 48720637619: 110/1 000 запросов, 1 021 candidate rows, 0 ошибок; осталось 890 фильмов |
 | Вручную проверить неоднозначные и конфликтующие связи | **Не в работе** | Не угадывать соответствия по одному названию |
 | Провести multi-source enrichment 1 000 фильмов | **Не в работе** | После достаточного verified coverage; соблюдать дневные квоты и права на каждую группу полей |
 | Объединить TMDB import и provider enrichment в единый orchestration pipeline | **Не в работе** | Сначала завершить matching, coverage audit и ограниченный staging experiment |
@@ -400,10 +396,10 @@ Recommendation Engine подбирает фильмы для конкретно�
 | Реализовать отдельный MDBList-only runner | **Сделано** | PR #28: resumable runner с lookup по точному TMDB ID; Kinopoisk не вызывается |
 | Сохранять рейтинги с upstream attribution | **В процессе** | Проверено на 200 фильмах: IMDb, Metacritic и другие источники остаются отдельными наблюдениями; без общего усреднённого рейтинга |
 | Добавить checkpoint, quota ledger и resume workflow | **Сделано** | Пакеты до 400 фильмов за запуск (варианты 50/100/200/400), внутренний лимит 900 попыток/UTC-день; checkpoint и quota ledger сохраняются для resume |
-| Выполнить enrichment всех 1 000 фильмов | **В процессе** | Обработано 200 уникальных фильмов из 1 000; после merge PR #31 продолжить с checkpoint run 48590706529; исходный TMDB catalog run 48523488314 |
-| Проверить заполненность, ошибки и распределение источников рейтингов | **В процессе** | Первые 200/200 уникальных фильмов получили rating observations, 0 пустых ответов и 0 ошибок; зафиксировано 10 upstream provider labels. Полный аудит — после завершения 1 000 фильмов |
+| Выполнить enrichment всех 1 000 фильмов | **Сделано** | Run 48720561645: 1 000/1 000 completed, 7 300 rating observations, 0 ошибок и quota-deferred; staging artifact, не production |
+| Проверить заполненность, ошибки и распределение источников рейтингов | **Сделано** | 7 300 observations от 10 upstream providers; coverage: IMDb/TMDB/Trakt 1 000, Letterboxd 993, Popcornmeter 893, Tomatometer 757, Metacritic 684, RogerEbert 625, Metacritic User 319, MyAnimeList 29; 0 ошибок |
 
-**Граница этапа:** workflow запрашивает MDBList только по точным TMDB ID. Сохраняются нормализованные рейтинговые наблюдения с исходным провайдером, шкалой, числом голосов, URL источника (если вернулся) и временем получения. Kinopoisk, тексты/авторы/агрегаты отзывов, LLM-обработка, production-запись и redistribution исключены. Для продолжения используется тот же TMDB catalog run ID и ID предыдущего MDBList workflow run.
+**Граница этапа:** workflow запрашивает MDBList только по точным TMDB ID. Сохраняются нормализованные рейтинговые наблюдения с исходным провайдером, шкалой, числом голосов, ссылкой/ссылочным значением источника и временем получения. Kinopoisk, тексты/авторы/агрегаты отзывов, LLM-обработка и redistribution исключены. MDBList staging завершён; production publishing выполняется отдельным importer с отдельным подтверждением.
 
 
 **Первый MDBList пакет (run 48571491869, 10.12.2026):** обработано 100 из 1 000 фильмов по точному TMDB ID; 100 completed, 0 failed, 0 quota-deferred. В checkpoint у каждого из 100 фильмов есть рейтинговые наблюдения (всего 4–9 записей на фильм). Встреченные upstream labels: IMDb, Metacritic, Metacritic User, Trakt, Rotten Tomatoes, Rotten Tomatoes Popcornmeter, TMDB, Letterboxd, RogerEbert и MyAnimeList. Это staging artifact, не production/Supabase. Артефакт: `matchcut-mdblist-enrichment-48571491869`; для продолжения передать его run ID в `resume_run_id`.
@@ -412,7 +408,7 @@ Recommendation Engine подбирает фильмы для конкретно�
 **Второй MDBList пакет (run 48590102184 и 48590706529, 10.12.2026):** оба запуска завершились успешно и восстановились из одного и того же первого checkpoint (`48571491869`). Сверка артефактов показала одинаковые 200 TMDB ID в обоих результатах: второй пакет повторно запросил те же следующие 100 фильмов, поэтому покрытие выросло до 200 уникальных фильмов, а не до 300. Оба отчёта: 100 обработано за запуск, 200 completed в checkpoint, 0 failed provider calls, 0 quota-deferred. Для дальнейшего resume использовать последний артефакт run `48590706529` (`matchcut-mdblist-enrichment-48590706529`), а не run `48590102184`. Следующий запуск должен быть последовательным, с `resume_run_id=48590706529`, чтобы избежать повторной обработки.
 
 
-**Увеличение размера MDBList batch:** PR #31 расширяет workflow choices до 50/100/200/400 и поднимает CLI `per_run_limit` до 400. Дневной внутренний лимит остаётся 900 попыток; пакет 400 не обходит дневную квоту. Перед запуском следующего пакета дождаться merge PR и использовать один workflow run за раз.
+**Финальный MDBList staging run (48720561645):** 239 фильмов обработано в последнем запуске, checkpoint содержит 1 000/1 000 completed; 7 300 observations, 0 failed, 0 quota-deferred. Coverage: IMDb 1 000; TMDB 1 000; Trakt 1 000; Letterboxd 993; Popcornmeter 893; Tomatometer 757; Metacritic 684; RogerEbert 625; Metacritic User 319; MyAnimeList 29. Artifact: `16490780603`.
 
 
 ### Пакеты staging enrichment — актуализация
